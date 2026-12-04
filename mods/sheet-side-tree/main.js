@@ -18,7 +18,7 @@ export default class SheetSide extends View {
       this.filterQuery = "";
       this.navIndex = -1;
       this.filterFocused = false;
-      this.filterInput = InputState.new({ placeholder: "Filter… (Ctrl+F)" });
+      this.filterInput = InputState.new({ placeholder: "Filter spaces & agents…" });
       this.filterInput.on("change", (_e, cx) => {
         this.filterQuery = this.filterInput.value();
         this.navIndex = this.filterQuery ? 0 : -1;
@@ -141,7 +141,7 @@ export default class SheetSide extends View {
       this.narrow = narrow;
       this.revealSpace();
     }
-    return v_flex().size_full().min_h(0).text_size(13)
+    return v_flex().size_full().min_h(0).text_size(13.5)
       .on_window_mouse_move((e, cx) => {
         if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
       })
@@ -171,11 +171,14 @@ export default class SheetSide extends View {
         .when(narrow, el => el.justify_center().px(0))
         .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))
       .when(!narrow, el => el.child(
-        h_flex().id("spaces-tree-filter").h(28).mx(8).mb(4).px(8).gap(6).flex_none().items_center().rounded(7)
-          .bg(t.background).border_1().border_color(this.filterFocused ? t.accent : t.border)
-          .child(div().flex_1().min_w(0).child(Input.new(this.filterInput).h(24).w_full().text_size(12).text_color(t.foreground)))
+        h_flex().id("spaces-tree-filter").h(30).mx(10).mb(8).px(4).gap(6).flex_none().items_center()
+          .border_b(1).border_color(this.filterFocused ? t.accent : t.border)
+          .child(div().flex_1().min_w(0).child(Input.new(this.filterInput).h(26).w_full().text_size(13).text_color(t.foreground)))
+          .when(!this.filterQuery, hint => hint.child(
+            div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.dim).flex_none().child("Ctrl F"),
+          ))
           .when(Boolean(this.filterQuery), clr => clr.child(
-            div().id("spaces-tree-filter-clear").px(4).py(1).rounded(4).text_size(11).text_color(t.dim).cursor_pointer()
+            div().id("spaces-tree-filter-clear").px(5).py(1).rounded(4).text_size(12).text_color(t.dim).cursor_pointer()
               .hover(s => s.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => this.clearFilter(cx))
               .child("×"),
@@ -200,7 +203,7 @@ export default class SheetSide extends View {
     const sort = this.button(t, "sheet-agent-sort", grouped ? "layers" : "clock",
       `Sort agents: ${grouped ? "Grouped by space" : "Priority"}`,
       () => openOverlay({ mod: "agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }));
-    return v_flex().size_full().min_h(0).text_size(13)
+    return v_flex().size_full().min_h(0).text_size(13.5)
       .when(!narrow, el => el.child(this.heading(t, this.agentsTitle(t)).mx(8).mt(6).child(sort)))
       .when(!narrow && agents().length === 0, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
         .tooltip("Older versions and agents inside tmux may not report it.")
