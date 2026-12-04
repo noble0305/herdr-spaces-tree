@@ -2,6 +2,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { closeOverlay, exec, keys, knownAgents, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
+import { buildResumeArgv, defaultRunForTool, isAutoApproveEnabled, setAutoApproveEnabled, withAutoApprove } from "./utils.js";
 
 const KNOWN_AGENTS = "new-menu.agents";
 const HANDOFF_TEMPLATES = [
@@ -82,6 +83,8 @@ export class SidebarMenu {
     this.scroll = ScrollHandle.new();
     const savedTpl = localStorage.getItem("handoff.template") ?? "default";
     this.templateIdx = Math.max(0, HANDOFF_TEMPLATES.findIndex(t => t.id === savedTpl));
+    this.autoApprove = isAutoApproveEnabled();
+    if (options.menu === "history") return;
     if (options.menu !== "space" && options.menu !== "agent") {
       cx.spawn(async cx => {
         try { this.coreMachines = await coreMachines(); cx.notify(); } catch {}
@@ -167,7 +170,7 @@ export class SidebarMenu {
       a.icon
         ? (a.tint ? svg(a.icon).size(14).flex_none().text_color(t.muted) : image(a.icon).size(14).flex_none())
         : icon("terminal", 14).text_color(t.muted),
-      a.run,
+      withAutoApprove(a.run, a.key, this.autoApprove),
     ));
     return [
       command("Rename", "square-pen", "space.rename"),
@@ -178,6 +181,16 @@ export class SidebarMenu {
         hint: formatShortcut(keys().find(b => b.section === "global" && b.action === "tab.new")?.keys, window()?.platform === "macos"),
         separated: true,
       }),
+      {
+        label: "Auto-approve",
+        icon: "settings",
+        hint: this.autoApprove ? "ON" : "OFF",
+        checked: this.autoApprove,
+        action: () => {
+          this.autoApprove = !this.autoApprove;
+          setAutoApproveEnabled(this.autoApprove);
+        },
+      },
       ...agentItems,
       { ...command("Close", "x", "space.close"), separated: true },
     ];
@@ -231,11 +244,21 @@ export class SidebarMenu {
     items.push({
       label: `Mode: ${tpl.label}`,
       icon: "settings",
-      hint: "Click to cycle",
+      hint: "Cycle",
       separated: true,
       action: () => {
         this.templateIdx = ((this.templateIdx ?? 0) + 1) % HANDOFF_TEMPLATES.length;
         localStorage.setItem("handoff.template", HANDOFF_TEMPLATES[this.templateIdx].id);
+      },
+    });
+    items.push({
+      label: "Auto-approve",
+      icon: "settings",
+      hint: this.autoApprove ? "ON" : "OFF",
+      checked: this.autoApprove,
+      action: () => {
+        this.autoApprove = !this.autoApprove;
+        setAutoApproveEnabled(this.autoApprove);
       },
     });
 
@@ -256,7 +279,7 @@ export class SidebarMenu {
             title: opts.title,
             program: opts.program,
             templatePrompt: tpl.prompt,
-            argv: a.run,
+            argv: withAutoApprove(a.run, a.key, this.autoApprove),
           });
           close();
         },
@@ -329,13 +352,79 @@ export class SidebarMenu {
         .child(btn("ar-save", "Save", true, () => this.submitRename())));
   }
 
+  historyItems() {
+    const { space: spaceId, entry } = this.options;
+    const close = () => closeOverlay(props().overlay);
+    const launch = (resume) => {
+      const baseRun = Array.isArray(entry?.run) && entry.run.length ? entry.run : defaultRunForTool(entry?.programKey);
+      const argv = resume ? buildResumeArgv(entry, this.autoApprove) : withAutoApprove(baseRun, entry?.programKey, this.autoApprove);
+      setShared("sheet-side-tree.historyAction", {
+        id: `${Date.now()}-${Math.random()}`,
+        kind: "remove",
+        space: spaceId,
+        entryId: entry?.id,
+      });
+      close();
+      run("tab.new", {
+        space: spaceId,
+        ...(entry?.cwd ? { folder: entry.cwd } : {}),
+        ...(entry?.title ? { name: entry.title } : {}),
+        ...(argv ? { argv } : {}),
+        focus: true,
+      });
+    };
+    return [
+      { label: "Resume session", icon: "terminal", action: () => launch(true) },
+      { label: "Start fresh", icon: "plus", action: () => launch(false) },
+      {
+        label: "Auto-approve",
+        icon: "settings",
+        hint: this.autoApprove ? "ON" : "OFF",
+        checked: this.autoApprove,
+        separated: true,
+        action: () => {
+          this.autoApprove = !this.autoApprove;
+          setAutoApproveEnabled(this.autoApprove);
+        },
+      },
+      {
+        label: "Remove from history",
+        icon: "x",
+        separated: true,
+        action: () => {
+          setShared("sheet-side-tree.historyAction", {
+            id: `${Date.now()}-${Math.random()}`,
+            kind: "remove",
+            space: spaceId,
+            entryId: entry?.id,
+          });
+          close();
+        },
+      },
+      {
+        label: "Clear space history",
+        icon: "x",
+        action: () => {
+          setShared("sheet-side-tree.historyAction", {
+            id: `${Date.now()}-${Math.random()}`,
+            kind: "clear",
+            space: spaceId,
+          });
+          close();
+        },
+      },
+    ];
+  }
+
   render(t) {
     if (this.options.menu === "rename") return this.renderRename(t);
     const menu = this.options.menu === "space"
       ? this.spaceItems(t)
       : this.options.menu === "agent"
         ? this.agentItems(t)
-        : this.machines();
+        : this.options.menu === "history"
+          ? this.historyItems(t)
+          : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
     return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .when(Boolean(this.scroll) && menu.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll))

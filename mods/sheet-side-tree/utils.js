@@ -37,3 +37,68 @@ export function sortSpaceAgents(list, savedIds) {
   const rank = new Map(savedIds.map((id, i) => [id, i]));
   return [...list].sort((a, b) => (rank.get(a.address) ?? 1e9) - (rank.get(b.address) ?? 1e9));
 }
+
+const AUTO_APPROVE_KEY = "spacesTree.autoApprove";
+
+export function isAutoApproveEnabled() {
+  const val = localStorage.getItem(AUTO_APPROVE_KEY);
+  return val === null ? true : val === "true";
+}
+
+export function setAutoApproveEnabled(enabled) {
+  localStorage.setItem(AUTO_APPROVE_KEY, String(Boolean(enabled)));
+}
+
+function detectToolKey(argv, programKey = "") {
+  const k = (programKey || "").toLowerCase();
+  const cmd = (Array.isArray(argv) && argv[0] ? String(argv[0]) : "").toLowerCase().replace(/^.*[\\/]/, "").replace(/\.(exe|cmd|bat)$/i, "");
+  if (k === "antigravity" || k === "agy" || cmd === "agy") return "antigravity";
+  if (k === "claude" || k === "claude-code" || cmd === "claude") return "claude";
+  if (k === "codex" || cmd === "codex") return "codex";
+  if (k === "gemini" || cmd === "gemini") return "gemini";
+  return k || cmd;
+}
+
+export function withAutoApprove(argv, programKey = "", enabled = isAutoApproveEnabled()) {
+  if (!Array.isArray(argv) || !argv.length || !enabled) return argv;
+  const tool = detectToolKey(argv, programKey);
+  const flagMap = {
+    antigravity: "--dangerously-skip-permissions",
+    claude: "--dangerously-skip-permissions",
+    codex: "--dangerously-bypass-approvals-and-sandbox",
+    gemini: "--yolo",
+  };
+  const flag = flagMap[tool];
+  if (!flag || argv.includes(flag)) return [...argv];
+  return [...argv, flag];
+}
+
+export function defaultRunForTool(programKey) {
+  const tool = detectToolKey([], programKey);
+  if (tool === "antigravity") return ["agy"];
+  if (tool === "claude") return ["claude"];
+  if (tool === "codex") return ["codex", "--no-daemon"];
+  if (tool === "gemini") return ["gemini"];
+  return programKey ? [programKey] : null;
+}
+
+export function buildResumeArgv(entry, autoApprove = isAutoApproveEnabled()) {
+  const base = Array.isArray(entry?.run) && entry.run.length ? [...entry.run] : defaultRunForTool(entry?.programKey);
+  if (!base || !base.length) return null;
+  const tool = detectToolKey(base, entry?.programKey);
+  if (tool === "codex") {
+    const cmd = base[0];
+    const flags = base.slice(1).filter(x => x !== "resume" && x !== "--last");
+    if (autoApprove && !flags.includes("--dangerously-bypass-approvals-and-sandbox")) {
+      flags.push("--dangerously-bypass-approvals-and-sandbox");
+    }
+    return [cmd, ...flags, "resume", "--last"];
+  }
+  let out = withAutoApprove(base, tool, autoApprove);
+  if ((tool === "antigravity" || tool === "claude") && !out.includes("--continue") && !out.includes("-c")) {
+    out = [...out, "--continue"];
+  } else if (tool === "gemini" && !out.includes("--resume") && !out.includes("-r")) {
+    out = [...out, "--resume", "latest"];
+  }
+  return out;
+}
