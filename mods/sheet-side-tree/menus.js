@@ -1,6 +1,6 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { closeOverlay, exec, hc, keys, knownAgents, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
+import { closeOverlay, exec, keys, knownAgents, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
 
 const KNOWN_AGENTS = "new-menu.agents";
@@ -54,36 +54,6 @@ export function formatShortcut(keys, mac) {
 
 export function icon(name, size) {
   return svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
-}
-
-async function handoffAgent(opts, targetAgent) {
-  const { space: spaceId, address, pane, title, program } = opts;
-  const space = spaces().find(s => s.id === spaceId);
-  const allPanes = panes();
-  const cwd = allPanes.find(p => p.pane === pane || p.terminal === address)?.cwd
-    || (space ? place(space, allPanes) : undefined);
-
-  let snippet = "";
-  try {
-    const res = await hc(["read", "--lines", "120", address]);
-    if (res.code === 0 && res.stdout) {
-      const cleaned = res.stdout.replace(/\r\n/g, "\n").trim();
-      snippet = cleaned.length > 3500 ? `...\n${cleaned.slice(-3500)}` : cleaned;
-    }
-  } catch {}
-
-  const fromLabel = [title, program].filter(Boolean).join(" / ") || address;
-  const task = snippet
-    ? `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n请接手以下会话上下文并继续完成未尽任务：\n\n${snippet}`
-    : `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n请接手当前工作目录的未尽任务。`;
-
-  run("tab.new", {
-    space: spaceId,
-    ...(cwd ? { folder: cwd } : {}),
-    argv: targetAgent.run,
-    task,
-    focus: true,
-  });
 }
 
 export class SidebarMenu {
@@ -229,8 +199,16 @@ export class SidebarMenu {
         separated: idx === 0,
         action: () => {
           const opts = { ...this.options };
+          setShared("sheet-side-tree.handoff", {
+            id: `${Date.now()}-${Math.random()}`,
+            space: opts.space,
+            address: opts.address,
+            pane: opts.pane,
+            title: opts.title,
+            program: opts.program,
+            argv: a.run,
+          });
           close();
-          handoffAgent(opts, a);
         },
       });
     });

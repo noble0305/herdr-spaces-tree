@@ -159,6 +159,7 @@ export class SpaceList {
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     try { this.foldedSpaces = new Set(JSON.parse(localStorage.getItem("spacesTree.folded") ?? "[]")); } catch { this.foldedSpaces = new Set(); }
+    this.lastHandoffId = null;
     if (checking()) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
@@ -171,6 +172,12 @@ export class SpaceList {
   }
 
   checkNew(cx) {
+    const req = shared("sheet-side-tree.handoff");
+    if (req?.id && req.id !== this.lastHandoffId) {
+      this.lastHandoffId = req.id;
+      setShared("sheet-side-tree.handoff", null);
+      this.executeHandoff(req, cx);
+    }
     const now = Date.now();
     const sp = spaces(), ms = machines();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
@@ -376,6 +383,37 @@ export class SpaceList {
         }
       } catch {}
       if (this.watching.get(repo) === current) this.watching.delete(repo);
+    });
+  }
+
+  executeHandoff(req, cx) {
+    cx.spawn(async () => {
+      const space = spaces().find(s => s.id === req.space);
+      const allPanes = panes();
+      const cwd = allPanes.find(p => p.pane === req.pane || p.terminal === req.address)?.cwd
+        || (space ? place(space, allPanes) : undefined);
+
+      let snippet = "";
+      try {
+        const res = await hc(["read", "--lines", "80", req.address]);
+        if (res.code === 0 && res.stdout) {
+          const cleaned = res.stdout.replace(/\r\n/g, "\n").trim();
+          snippet = cleaned.length > 2000 ? `...\n${cleaned.slice(-2000)}` : cleaned;
+        }
+      } catch {}
+
+      const fromLabel = [req.title, req.program].filter(Boolean).join(" / ") || req.address;
+      const task = snippet
+        ? `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n请接手以下会话上下文并继续完成未尽任务：\n\n${snippet}`
+        : `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n请接手当前工作目录的未尽任务。`;
+
+      run("tab.new", {
+        space: req.space,
+        ...(cwd ? { folder: cwd } : {}),
+        argv: req.argv,
+        task,
+        focus: true,
+      });
     });
   }
 
