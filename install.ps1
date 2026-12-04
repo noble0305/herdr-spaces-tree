@@ -21,6 +21,7 @@ try {
   $ModsDir = Join-Path $HerdrHome "mods"
   $TargetLayout = Join-Path $LayoutsDir "spaces-tree.json"
   $TargetMod = Join-Path $ModsDir "sheet-side-tree"
+  $TargetMenu = Join-Path $ModsDir "my-menu"
 
   New-Item -ItemType Directory -Force -Path $LayoutsDir, $ModsDir | Out-Null
   Copy-Item -Force (Join-Path $SourceRoot "layouts\spaces-tree.json") $TargetLayout
@@ -30,10 +31,16 @@ try {
   }
   Copy-Item -Recurse -Force (Join-Path $SourceRoot "mods\sheet-side-tree") $TargetMod
 
-  Write-Host "Installed spaces-tree layout and sheet-side-tree mod to $HerdrHome"
+  if (Test-Path $TargetMenu) {
+    Remove-Item -Recurse -Force $TargetMenu
+  }
+  Copy-Item -Recurse -Force (Join-Path $SourceRoot "mods\my-menu") $TargetMenu
+
+  Write-Host "Installed spaces-tree layout, sheet-side-tree and my-menu mods to $HerdrHome"
 
   if (Get-Command herdr-app -ErrorAction SilentlyContinue) {
     herdr-app check $TargetMod
+    herdr-app check $TargetMenu
     herdr-app do layout.switch --name spaces-tree
     Write-Host "Switched Herdr layout to 'spaces-tree'."
   } else {

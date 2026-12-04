@@ -203,13 +203,16 @@ export class SidebarMenu {
   }
 
   submitRename() {
-    const { pane, tab } = this.options;
+    const { address, pane, tab } = this.options;
     const name = this.renameText.trim();
     closeOverlay(props().overlay);
     if (pane) run("pane.rename", { pane, name });
     if (tab) {
       const tabPanes = panes().filter(p => p.tab === tab);
       if (tabPanes.length <= 1) run("tab.rename", { id: tab, name });
+    }
+    if (name && (address || pane || tab)) {
+      setShared("sheet-side-tree.syncRename", { id: Date.now(), address, pane, tab, name });
     }
   }
 
@@ -226,7 +229,7 @@ export class SidebarMenu {
           kind: "dialog",
           width: 380,
           height: 195,
-          props: { menu: "rename", pane, tab, title },
+          props: { menu: "rename", address, pane, tab, title },
         });
       } });
       if (!isSub) {

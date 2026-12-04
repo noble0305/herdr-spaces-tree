@@ -231,6 +231,7 @@ export class SpaceList {
     this.lastHandoffId = null;
     this.lastExportId = null;
     this.lastHistoryActionId = null;
+    this.lastRenameId = null;
     if (checking()) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
@@ -261,6 +262,12 @@ export class SpaceList {
       setShared("sheet-side-tree.historyAction", null);
       if (histAct.kind === "remove") this.removeHistory(histAct.space, histAct.entryId, cx);
       else if (histAct.kind === "clear") this.clearHistory(histAct.space, cx);
+    }
+    const ren = shared("sheet-side-tree.syncRename");
+    if (ren?.id && ren.id !== this.lastRenameId) {
+      this.lastRenameId = ren.id;
+      setShared("sheet-side-tree.syncRename", null);
+      this.executeSyncRename(ren, cx);
     }
     const now = Date.now();
     const sp = spaces(), ms = machines();
@@ -478,6 +485,37 @@ export class SpaceList {
         this.notice = null;
         cx.notify();
       }
+    });
+  }
+
+  executeSyncRename(req, cx) {
+    const name = (req.name ?? "").trim();
+    if (!name) return;
+    let dirty = false;
+    if (req.pane && this.lastAgent[req.pane]) {
+      this.lastAgent[req.pane] = { ...this.lastAgent[req.pane], title: name, at: Date.now() };
+      dirty = true;
+    }
+    if (req.tab && this.lastAgent[req.tab]) {
+      this.lastAgent[req.tab] = { ...this.lastAgent[req.tab], title: name, at: Date.now() };
+      dirty = true;
+    }
+    if (dirty) this.save("spacesTree.lastAgent", this.lastAgent);
+
+    const a = req.address && agents().find(x => x.address === req.address);
+    if (!a) return;
+    const key = (a.app || a.program?.key || "").toLowerCase();
+    const supportsSlashRename = key.includes("antigravity") || key === "agy" || key.includes("claude");
+    if (!supportsSlashRename) return;
+    if (a.status === "working" || a.status === "blocked") {
+      this.showNotice("Agent 忙碌中，仅更新了边栏名称", cx);
+      return;
+    }
+    cx.spawn(async cx => {
+      try {
+        const res = await hc(["send", a.address, `/rename ${name}`]);
+        if (res.code === 0) this.showNotice(`已同步重命名会话：${name}`, cx);
+      } catch {}
     });
   }
 

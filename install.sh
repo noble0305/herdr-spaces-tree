@@ -24,11 +24,14 @@ mkdir -p "$HERDR_HOME/layouts" "$HERDR_HOME/mods"
 cp "$SCRIPT_DIR/layouts/spaces-tree.json" "$HERDR_HOME/layouts/spaces-tree.json"
 rm -rf "$HERDR_HOME/mods/sheet-side-tree"
 cp -R "$SCRIPT_DIR/mods/sheet-side-tree" "$HERDR_HOME/mods/sheet-side-tree"
+rm -rf "$HERDR_HOME/mods/my-menu"
+cp -R "$SCRIPT_DIR/mods/my-menu" "$HERDR_HOME/mods/my-menu"
 
-echo "Installed spaces-tree layout and sheet-side-tree mod to $HERDR_HOME"
+echo "Installed spaces-tree layout, sheet-side-tree and my-menu mods to $HERDR_HOME"
 
 if command -v herdr-app >/dev/null 2>&1; then
   herdr-app check "$HERDR_HOME/mods/sheet-side-tree"
+  herdr-app check "$HERDR_HOME/mods/my-menu"
   herdr-app do layout.switch --name spaces-tree
   echo "Switched Herdr layout to 'spaces-tree'."
 else

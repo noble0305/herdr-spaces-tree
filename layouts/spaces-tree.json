@@ -1,6 +1,7 @@
 {
     "id":  "root",
     "type":  "row",
+    "terminal_menu":  "my-menu",
     "options":  {
                     "pane_gaps":  {
                                       "kind":  "choice",
