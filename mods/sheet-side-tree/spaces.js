@@ -828,8 +828,8 @@ export class SpaceList {
       })
       .when(Boolean(pic), el => el.child(pic))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(a.focused ? t.foreground : t.muted).child(title))
-      .when(Boolean(w?.name), el => div().max_w(64).truncate().text_size(10.5).text_color(t.dim).child(w.name))
-      .when(Boolean(dur), el => div().flex_none().text_size(10.5).text_color(t.dim).child(dur))
+      .when(Boolean(w?.name), el => el.child(div().max_w(64).truncate().text_size(10.5).text_color(t.dim).child(w.name)))
+      .when(Boolean(dur), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(dur)))
       .child(agentStatusMark(t, a.status));
   }
 
@@ -917,8 +917,8 @@ export class SpaceList {
         .child(treeConnector(t, lastAgent && !kids.length))
         .when(Boolean(pic), el => el.child(pic))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(idle ? t.muted : t.foreground).child(title))
-        .when(Boolean(subInfo), el => div().max_w(54).truncate().text_size(10.5).text_color(t.dim).child(subInfo))
-        .when(Boolean(dur), el => div().flex_none().text_size(10.5).text_color(t.dim).child(dur))
+        .when(Boolean(subInfo), el => el.child(div().max_w(54).truncate().text_size(10.5).text_color(t.dim).child(subInfo)))
+        .when(Boolean(dur), el => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(dur)))
         .child(agentStatusMark(t, a.status));
 
       const subRows = kids.map(({ terminal: k, status, lines }) => {
