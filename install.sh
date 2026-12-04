@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_URL="${1:-https://github.com/YOUR_USERNAME/herdr-spaces-tree.git}"
+REPO_URL="${1:-https://github.com/noble0305/herdr-spaces-tree.git}"
 HERDR_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 TMP_DIR=""

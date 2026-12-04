@@ -12,12 +12,10 @@ Custom **Herdr** layout that displays agents (and nested sub-agents) as an expan
 
 ## Quick Install
 
-> Replace `YOUR_USERNAME` with your GitHub username after pushing this repository.
-
 ### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/YOUR_USERNAME/herdr-spaces-tree.git
+git clone https://github.com/noble0305/herdr-spaces-tree.git
 cd herdr-spaces-tree
 .\install.ps1
 ```
@@ -25,13 +23,13 @@ cd herdr-spaces-tree
 Or one-line install:
 
 ```powershell
-irm https://raw.githubusercontent.com/YOUR_USERNAME/herdr-spaces-tree/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.ps1 | iex
 ```
 
 ### macOS / Linux
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/herdr-spaces-tree.git
+git clone https://github.com/noble0305/herdr-spaces-tree.git
 cd herdr-spaces-tree
 chmod +x install.sh && ./install.sh
 ```
@@ -39,7 +37,7 @@ chmod +x install.sh && ./install.sh
 Or one-line install:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/YOUR_USERNAME/herdr-spaces-tree/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.sh | bash
 ```
 
 ## Switch Back to Default Layout

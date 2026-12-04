@@ -1,5 +1,5 @@
 param(
-  [string]$RepoUrl = "https://github.com/YOUR_USERNAME/herdr-spaces-tree.git"
+  [string]$RepoUrl = "https://github.com/noble0305/herdr-spaces-tree.git"
 )
 
 $ErrorActionPreference = "Stop"
