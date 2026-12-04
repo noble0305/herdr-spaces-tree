@@ -1,16 +1,27 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
-import { closeOverlay, exec, keys, knownAgents, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
+import { closeOverlay, exec, keys, knownAgents, machines, openOverlay, panes, props, run, setShared, shared, spaces, agents, window } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
 import { buildResumeArgv, defaultRunForTool, isAutoApproveEnabled, setAutoApproveEnabled, withAutoApprove } from "./utils.js";
+import { HANDOFF_TEMPLATES, getSavedMode, getSavedTemplateId, runningAgentTargets, setSavedMode, setSavedTemplateId, templateById } from "./handoff.js";
 
 const KNOWN_AGENTS = "new-menu.agents";
-const HANDOFF_TEMPLATES = [
-  { id: "default", label: "Summarize & continue", prompt: "请先用 5 行以内概括下方会话的目标、已完成与未完成事项，然后直接继续未完成任务：" },
-  { id: "review", label: "Code review", prompt: "请对下方会话涉及的改动进行代码审查（Code Review），指出潜在 Bug、边界问题与改进建议：" },
-  { id: "continue", label: "Continue coding", prompt: "请基于下方会话上下文直接继续编码实现未完成部分，并验证相关测试通过：" },
-  { id: "test", label: "Write tests", prompt: "请针对下方会话上下文中的改动补充单元测试或集成测试并运行验证：" },
-];
+
+function targetIcon(item, t) {
+  if (item.icon) {
+    return item.tint
+      ? svg(item.icon).size(14).flex_none().text_color(t.muted)
+      : image(item.icon).size(14).flex_none();
+  }
+  return icon("terminal", 14).text_color(t.muted);
+}
+
+function runningStatusMeta(status, t) {
+  if (status === "done") return { text: "已完成", color: t.done };
+  if (status === "working") return { text: "工作中", color: t.working };
+  if (status === "blocked") return { text: "等待中", color: t.blocked };
+  return { text: "空闲", color: t.dim };
+}
 
 export function formatShortcut(keys, mac) {
   const labels = mac
@@ -81,11 +92,27 @@ export class SidebarMenu {
     }
     this.focus.focus();
     this.scroll = ScrollHandle.new();
-    const savedTpl = localStorage.getItem("handoff.template") ?? "default";
-    this.templateIdx = Math.max(0, HANDOFF_TEMPLATES.findIndex(t => t.id === savedTpl));
+    this.subview = null;
+    this.parentAt = 0;
+    this.subAt = 0;
+    this.handoffMode = options.handoffMode ?? getSavedMode();
+    this.templateId = options.templateId ?? getSavedTemplateId();
     this.autoApprove = isAutoApproveEnabled();
+    this.closeSource = false;
+    this.selectedTargetKey = options.selectedTargetKey ?? null;
+    if (options.menu === "handoff-dialog") {
+      this.noteText = "";
+      this.noteFocused = true;
+      this.noteInput = InputState.new({ value: "", placeholder: "补充要求或验收标准（可选），按 Enter 交接…" });
+      this.noteInput.on("change", (_e, cx) => { this.noteText = this.noteInput.value(); cx.notify(); });
+      this.noteInput.on("submit", () => this.submitHandoffDialog());
+      this.noteInput.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
+      this.noteInput.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
+      this.noteInput.focus();
+      cx.timer.after(100, () => this.noteInput.focus());
+    }
     if (options.menu === "history") return;
-    if (options.menu !== "space" && options.menu !== "agent") {
+    if (options.menu !== "space" && options.menu !== "agent" && options.menu !== "handoff-dialog") {
       cx.spawn(async cx => {
         try { this.coreMachines = await coreMachines(); cx.notify(); } catch {}
       });
@@ -216,6 +243,79 @@ export class SidebarMenu {
     }
   }
 
+  handoffTargets() {
+    const running = runningAgentTargets(this.options.address, this.options.space);
+    const fresh = (this.agents ?? []).filter(a => a.installed).map(a => ({
+      kind: "new",
+      key: `new:${a.key}`,
+      agentKey: a.key,
+      label: a.name,
+      icon: a.icon || null,
+      tint: Boolean(a.tint),
+      run: a.run,
+    }));
+    return { running, fresh, all: [...running, ...fresh] };
+  }
+
+  dispatchHandoff(target, note = "", closeSource = false) {
+    if (!target) return;
+    const opts = { ...this.options };
+    const payloadTarget = target.kind === "running"
+      ? { kind: "running", address: target.address, pane: target.pane, label: target.label }
+      : { kind: "new", label: target.label, argv: withAutoApprove(target.run, target.agentKey, this.autoApprove) };
+    setShared("sheet-side-tree.handoff", {
+      id: `${Date.now()}-${Math.random()}`,
+      space: opts.space,
+      address: opts.address,
+      pane: opts.pane,
+      hasPane: opts.hasPane,
+      title: opts.title,
+      program: opts.program,
+      mode: this.handoffMode,
+      templateId: this.templateId,
+      note: (note ?? "").trim(),
+      closeSource: Boolean(closeSource),
+      target: payloadTarget,
+    });
+    closeOverlay(props().overlay);
+  }
+
+  openHandoffDialog(selectedTargetKey = null) {
+    const opts = { ...this.options };
+    closeOverlay(props().overlay);
+    openOverlay({
+      mod: "sheet-side-tree",
+      kind: "dialog",
+      width: 468,
+      height: 486,
+      props: {
+        menu: "handoff-dialog",
+        space: opts.space,
+        address: opts.address,
+        pane: opts.pane,
+        tab: opts.tab,
+        title: opts.title,
+        program: opts.program,
+        hasPane: opts.hasPane,
+        isSub: opts.isSub,
+        handoffMode: this.handoffMode,
+        templateId: this.templateId,
+        selectedTargetKey,
+      },
+    });
+  }
+
+  submitHandoffDialog() {
+    const { all } = this.handoffTargets();
+    const target = all.find(x => x.key === this.selectedTargetKey) ?? all[0];
+    if (!target) return;
+    this.dispatchHandoff(target, this.noteText, this.closeSource);
+  }
+
+  sourceIsWorking() {
+    return agents().find(a => a.address === this.options.address)?.status === "working";
+  }
+
   agentItems(t) {
     const { address, pane, tab, title, pinned, hasPane, isSub } = this.options;
     const close = () => closeOverlay(props().overlay);
@@ -243,55 +343,23 @@ export class SidebarMenu {
       items.push({ label: "Keep as tab", icon: "plus", action: () => { close(); run("terminal.keep", { terminal: address, place: "tab" }); } });
     }
 
-    const tpl = HANDOFF_TEMPLATES[this.templateIdx ?? 0] ?? HANDOFF_TEMPLATES[0];
+    const tpl = templateById(this.templateId);
     items.push({
-      label: `Mode: ${tpl.label}`,
-      icon: "settings",
-      hint: "Cycle",
+      label: "Hand off",
+      icon: "panel-right",
+      hint: `${this.handoffMode === "deep" ? "深度" : "快速"} · ${tpl.short}`,
+      hasSubmenu: true,
       separated: true,
       action: () => {
-        this.templateIdx = ((this.templateIdx ?? 0) + 1) % HANDOFF_TEMPLATES.length;
-        localStorage.setItem("handoff.template", HANDOFF_TEMPLATES[this.templateIdx].id);
+        this.parentAt = this.at;
+        this.subAt = 0;
+        this.subview = "handoff";
       },
-    });
-    items.push({
-      label: "Auto-approve",
-      icon: "settings",
-      hint: this.autoApprove ? "ON" : "OFF",
-      checked: this.autoApprove,
-      action: () => {
-        this.autoApprove = !this.autoApprove;
-        setAutoApproveEnabled(this.autoApprove);
-      },
-    });
-
-    const installedAgents = (this.agents ?? []).filter(a => a.installed);
-    installedAgents.forEach(a => {
-      items.push({
-        label: `Hand off to ${a.name}`,
-        iconEl: a.icon
-          ? (a.tint ? svg(a.icon).size(14).flex_none().text_color(t.muted) : image(a.icon).size(14).flex_none())
-          : icon("terminal", 14).text_color(t.muted),
-        action: () => {
-          const opts = { ...this.options };
-          setShared("sheet-side-tree.handoff", {
-            id: `${Date.now()}-${Math.random()}`,
-            space: opts.space,
-            address: opts.address,
-            pane: opts.pane,
-            title: opts.title,
-            program: opts.program,
-            templatePrompt: tpl.prompt,
-            argv: withAutoApprove(a.run, a.key, this.autoApprove),
-          });
-          close();
-        },
-      });
     });
 
     items.push({
       label: "Copy summary",
-      icon: "copy",
+      icon: "layers",
       separated: true,
       action: () => {
         const opts = { ...this.options };
@@ -336,6 +404,180 @@ export class SidebarMenu {
       },
     });
     return items;
+  }
+
+  renderHandoffSubmenu(t) {
+    const { running, fresh, all } = this.handoffTargets();
+    const working = this.sourceIsWorking();
+    const total = all.length + 1; // +1 for custom dialog footer action
+    if (this.subAt >= total) this.subAt = 0;
+
+    const pill = (id, label, active, tip, onClick) => h_flex().id(id).h(22).px(7).flex_1().items_center().justify_center()
+      .rounded(5).cursor_pointer().tooltip(tip).text_size(11)
+      .when(active, el => el.bg(t.selected).text_color(t.foreground).font_medium())
+      .when(!active, el => el.text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)))
+      .on_click((_e, cx) => { onClick(); cx.notify(); })
+      .child(label);
+
+    const targetRow = (item, idx) => {
+      const st = item.kind === "running" ? runningStatusMeta(item.status, t) : null;
+      return h_flex().id(`ho-target-${idx}`).h(30).px(8).gap(8).rounded(7).items_center().flex_none().cursor_pointer()
+        .text_color(t.foreground)
+        .when(idx === this.subAt, el => el.bg(t.selected))
+        .when(idx !== this.subAt, el => el.hover(s => s.bg(t.hover)))
+        .on_click(() => this.dispatchHandoff(item))
+        .child(targetIcon(item, t))
+        .child(div().flex_1().min_w(0).truncate().child(item.label))
+        .when(item.kind === "running" && !item.sameSpace && Boolean(item.spaceName), el =>
+          div().max_w(52).truncate().text_size(10.5).text_color(t.dim).child(item.spaceName))
+        .when(Boolean(st), el => h_flex().gap(4).items_center().flex_none()
+          .child(div().size(6).rounded_full().bg(st.color))
+          .child(div().text_size(10.5).text_color(st.color).child(st.text)));
+    };
+
+    const customIdx = all.length;
+    return v_flex().id("sheet-side-handoff-sub").track_focus(this.focus).size_full().min_h(0).p(5).gap(4).bg(t.popover).text_size(12.5)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape" || e.key === "left") {
+          this.subview = null;
+          this.at = this.parentAt;
+        } else if (e.key === "up" || e.key === "down") {
+          this.subAt = (this.subAt + (e.key === "down" ? 1 : total - 1)) % total;
+        } else if (e.key === "enter") {
+          if (this.subAt < all.length) this.dispatchHandoff(all[this.subAt]);
+          else this.openHandoffDialog(all[0]?.key ?? null);
+        } else return;
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .child(h_flex().id("ho-back").h(28).px(6).gap(6).flex_none().items_center().rounded(6).cursor_pointer()
+        .hover(s => s.bg(t.hover))
+        .on_click((_e, cx) => { this.subview = null; this.at = this.parentAt; cx.notify(); })
+        .child(icon("chevron-left", 13).text_color(t.muted))
+        .child(div().font_semibold().text_color(t.foreground).child("Hand off"))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(this.options.title || "")))
+      .child(v_flex().mx(2).p(5).gap(5).flex_none().rounded(7).bg(t.background).border_1().border_color(t.border)
+        .child(h_flex().gap(4)
+          .child(pill("ho-mode-quick", "快速打包", this.handoffMode === "quick", "自动抓取 Git 现场与近期终端输出落盘，零等待", () => { this.handoffMode = "quick"; setSavedMode("quick"); }))
+          .child(pill("ho-mode-deep", "深度交接", this.handoffMode === "deep", "先让源 Agent 亲自写入结构化交接单，再移交", () => { this.handoffMode = "deep"; setSavedMode("deep"); })))
+        .child(h_flex().gap(3)
+          .children(HANDOFF_TEMPLATES.map(tpl => pill(`ho-tpl-${tpl.id}`, tpl.short, this.templateId === tpl.id, tpl.label, () => {
+            this.templateId = tpl.id;
+            setSavedTemplateId(tpl.id);
+          })))))
+      .when(working, el => el.child(h_flex().mx(2).px(7).py(4).gap(5).flex_none().items_center().rounded(6).bg(t.blocked + "1a")
+        .child(div().size(6).rounded_full().flex_none().bg(t.blocked))
+        .child(div().flex_1().min_w(0).truncate().text_size(10.8).text_color(t.blocked).child("源 Agent 工作中，将在完成后自动交接"))))
+      .child(v_flex().id("ho-targets-scroll").flex_1().min_h(0).overflow_y_scrollbar().mode("hover").gap(1)
+        .when(running.length > 0, el => el
+          .child(div().px(8).pt(4).pb(2).text_size(10.8).font_medium().text_color(t.dim).child("运行中（直接投喂）"))
+          .children(running.map((item, i) => targetRow(item, i))))
+        .child(h_flex().px(8).pt(running.length ? 7 : 4).pb(2).items_center().justify_between()
+          .child(div().text_size(10.8).font_medium().text_color(t.dim).child("新开 Tab 启动"))
+          .child(h_flex().id("ho-auto-toggle").px(5).py(1).gap(3).rounded(4).items_center().cursor_pointer()
+            .hover(s => s.bg(t.hover)).tooltip("切换新开 Agent 的 Auto-approve")
+            .on_click((_e, cx) => { this.autoApprove = !this.autoApprove; setAutoApproveEnabled(this.autoApprove); cx.notify(); })
+            .child(div().text_size(10.5).text_color(this.autoApprove ? t.ansi2 : t.dim).child(`Auto ${this.autoApprove ? "ON" : "OFF"}`))))
+        .children(fresh.map((item, i) => targetRow(item, running.length + i)))
+        .when(fresh.length === 0 && running.length === 0, el => el.child(div().px(8).py(8).text_size(11.5).text_color(t.dim).child("正在加载可用 Agent…"))))
+      .child(div().mx(4).h(1).flex_none().bg(t.border))
+      .child(h_flex().id("ho-custom").h(30).px(8).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
+        .text_color(t.foreground)
+        .when(this.subAt === customIdx, el => el.bg(t.selected))
+        .when(this.subAt !== customIdx, el => el.hover(s => s.bg(t.hover)))
+        .on_click(() => this.openHandoffDialog(all[0]?.key ?? null))
+        .child(icon("square-pen", 14).text_color(t.muted))
+        .child(div().flex_1().truncate().child("带补充说明 / 更多选项…"))
+        .child(icon("chevron-right", 11).text_color(t.dim)));
+  }
+
+  renderHandoffDialog(t) {
+    const { running, fresh, all } = this.handoffTargets();
+    if (!this.selectedTargetKey && all.length) this.selectedTargetKey = all[0].key;
+    const selected = all.find(x => x.key === this.selectedTargetKey) ?? all[0];
+    const working = this.sourceIsWorking();
+
+    const seg = (id, label, active, onClick) => h_flex().id(id).h(28).px(10).flex_1().items_center().justify_center()
+      .rounded(7).border_1().cursor_pointer().text_size(12)
+      .border_color(active ? t.accent : t.border)
+      .bg(active ? t.selected : t.background)
+      .text_color(active ? t.foreground : t.muted)
+      .when(active, el => el.font_medium())
+      .hover(s => s.bg(t.hover))
+      .on_click((_e, cx) => { onClick(); cx.notify(); })
+      .child(label);
+
+    const toggleChip = (id, label, on, warn, onClick) => h_flex().id(id).h(28).px(10).gap(6).items_center().rounded(7).border_1().cursor_pointer()
+      .border_color(on ? (warn ? t.ansi1 : t.ansi2) : t.border)
+      .bg(on ? (warn ? t.ansi1 + "1a" : t.ansi2 + "18") : t.raised)
+      .text_size(11.5).text_color(on ? (warn ? t.ansi1 : t.ansi2) : t.muted)
+      .hover(s => s.opacity(0.9))
+      .on_click((_e, cx) => { onClick(); cx.notify(); })
+      .child(icon(on ? "check" : "minus", 12))
+      .child(label);
+
+    const btn = (id, text, primary, disabled, action) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
+      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium()
+      .when(disabled, el => el.opacity(0.45))
+      .when(!disabled, el => el.cursor_pointer().hover(s => s.opacity(0.88)).on_click(action))
+      .child(text);
+
+    const targetRow = (item) => {
+      const picked = selected?.key === item.key;
+      const st = item.kind === "running" ? runningStatusMeta(item.status, t) : null;
+      return h_flex().id(`hd-t-${item.key}`).h(30).px(8).gap(8).rounded(6).items_center().flex_none().cursor_pointer()
+        .when(picked, el => el.bg(t.selected).text_color(t.foreground).font_medium())
+        .when(!picked, el => el.text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)))
+        .on_click((_e, cx) => { this.selectedTargetKey = item.key; cx.notify(); })
+        .child(targetIcon(item, t))
+        .child(div().flex_1().min_w(0).truncate().child(item.label))
+        .when(Boolean(st), el => h_flex().gap(4).items_center().flex_none()
+          .child(div().size(6).rounded_full().bg(st.color))
+          .child(div().text_size(10.5).text_color(st.color).child(st.text)))
+        .when(picked, el => el.child(icon("check", 13).text_color(t.accent)));
+    };
+
+    return v_flex().id("handoff-dialog").track_focus(this.focus)
+      .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); } })
+      .size_full().min_h(0).p(18).gap(12).bg(t.popover).text_color(t.foreground)
+      .child(h_flex().items_center().gap(8)
+        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(`Hand off “${this.options.title || "Agent"}”`))
+        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+      .when(working, el => el.child(h_flex().px(9).py(6).gap(6).items_center().rounded(7).bg(t.blocked + "1a").border_1().border_color(t.blocked + "44")
+        .child(div().size(7).rounded_full().flex_none().bg(t.blocked))
+        .child(div().text_size(11.5).text_color(t.blocked).child("源 Agent 仍在工作中：提交后将自动排队，待本轮完成后交接"))))
+      .child(v_flex().gap(6)
+        .child(div().text_size(11.5).text_color(t.dim).child("上下文方式"))
+        .child(h_flex().gap(6)
+          .child(seg("hd-m-quick", "快速打包（Git + 终端快照）", this.handoffMode === "quick", () => { this.handoffMode = "quick"; setSavedMode("quick"); }))
+          .child(seg("hd-m-deep", "深度交接（源 Agent 总结）", this.handoffMode === "deep", () => { this.handoffMode = "deep"; setSavedMode("deep"); }))))
+      .child(v_flex().gap(6)
+        .child(div().text_size(11.5).text_color(t.dim).child("交接角色"))
+        .child(h_flex().gap(5)
+          .children(HANDOFF_TEMPLATES.map(tpl => seg(`hd-tpl-${tpl.id}`, tpl.short, this.templateId === tpl.id, () => {
+            this.templateId = tpl.id;
+            setSavedTemplateId(tpl.id);
+          })))))
+      .child(v_flex().flex_1().min_h(0).gap(6)
+        .child(div().text_size(11.5).text_color(t.dim).child("接收目标"))
+        .child(v_flex().id("hd-target-list").flex_1().min_h(0).p(5).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background).overflow_y_scrollbar().mode("hover")
+          .when(running.length > 0, el => el
+            .child(div().px(6).pt(2).pb(2).text_size(10.5).text_color(t.dim).child("运行中（直接投喂）"))
+            .children(running.map(targetRow)))
+          .child(div().px(6).pt(running.length ? 6 : 2).pb(2).text_size(10.5).text_color(t.dim).child("新开 Tab 启动"))
+          .children(fresh.map(targetRow))))
+      .child(v_flex().gap(5)
+        .child(div().text_size(11.5).text_color(t.dim).child("补充要求（可选）"))
+        .child(Input.new(this.noteInput).h(34).px(10).rounded(8).border_1()
+          .border_color(this.noteFocused ? t.accent : t.input).bg(t.background).text_size(12.5).text_color(t.foreground)))
+      .child(h_flex().items_center().justify_between().gap(8)
+        .child(h_flex().gap(6)
+          .child(toggleChip("hd-auto", "Auto-approve", this.autoApprove, false, () => { this.autoApprove = !this.autoApprove; setAutoApproveEnabled(this.autoApprove); }))
+          .child(toggleChip("hd-close", "交接后关闭原会话", this.closeSource, true, () => { this.closeSource = !this.closeSource; })))
+        .child(h_flex().gap(8)
+          .child(btn("hd-cancel", "Cancel", false, false, () => closeOverlay(props().overlay)))
+          .child(btn("hd-ok", working ? "排队交接" : "Hand off", true, !selected, () => this.submitHandoffDialog()))));
   }
 
   renderRename(t) {
@@ -421,6 +663,8 @@ export class SidebarMenu {
 
   render(t) {
     if (this.options.menu === "rename") return this.renderRename(t);
+    if (this.options.menu === "handoff-dialog") return this.renderHandoffDialog(t);
+    if (this.options.menu === "agent" && this.subview === "handoff") return this.renderHandoffSubmenu(t);
     const menu = this.options.menu === "space"
       ? this.spaceItems(t)
       : this.options.menu === "agent"
@@ -439,6 +683,8 @@ export class SidebarMenu {
           this.colorAt = -1;
           this.at = (this.at + (e.key === "down" ? 1 : menu.length - 1)) % menu.length;
           this.scroll?.scroll_to_item(this.at);
+        } else if (e.key === "right" && menu[this.at]?.hasSubmenu) {
+          menu[this.at].action();
         } else if (this.colors && (e.key === "left" || e.key === "right")) {
           const count = PALETTE.length;
           this.colorAt = this.colorAt < 0 ? (e.key === "right" ? 0 : count - 1)
@@ -463,6 +709,7 @@ export class SidebarMenu {
           .child(div().flex_1().truncate().child(item.label))
           .when(Boolean(item.hint), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.hint)))
           .when(item.checked, el => el.child(icon("check", 14)))
+          .when(item.hasSubmenu, el => el.child(icon("chevron-right", 11).text_color(t.dim)))
           .when(color, el => el.child(icon(`chevron-${this.colors ? "down" : "right"}`, 11).text_color(t.dim)));
         if (item.separated) return [v_flex().flex_none().child(div().mx(7).my(4).h(1).bg(t.border)).child(row)];
         if (!color || !this.colors) return [row];

@@ -5,8 +5,9 @@
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, spaces, machines, panes, focused, run, openOverlay, exec, hc, shared, setShared, setAgentOrder, watchFolder, window, checking, layoutOptions, writeTextFile } from "herdr";
-import { agentDuration, buildResumeArgv, defaultRunForTool, extractSummary, isAutoApproveEnabled, matchesTokens, sortSpaceAgents } from "./utils.js";
+import { agents, terminals, spaces, machines, panes, focused, run, openOverlay, exec, hc, shared, setShared, setAgentOrder, terminalRows, watchFolder, window, checking, layoutOptions, writeTextFile } from "herdr";
+import { agentDuration, buildResumeArgv, defaultRunForTool, extractLastLine, extractSummary, isAutoApproveEnabled, matchesTokens, sortSpaceAgents } from "./utils.js";
+import { HandoffManager } from "./handoff.js";
 
 const cleanAgentTitle = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
 const AGENT_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
@@ -232,6 +233,12 @@ export class SpaceList {
     this.lastExportId = null;
     this.lastHistoryActionId = null;
     this.lastRenameId = null;
+    this.lineCache = new Map();
+    this.lineInflight = new Set();
+    this.pendingSnippets = new Map();
+    this.blockedQueue = [];
+    this.blockedCursor = 0;
+    this.handoffs = new HandoffManager(cx => cx?.notify(), (msg, cx) => this.showNotice(msg, cx));
     if (checking()) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
@@ -269,12 +276,91 @@ export class SpaceList {
       setShared("sheet-side-tree.syncRename", null);
       this.executeSyncRename(ren, cx);
     }
+    this.drainSnippets(cx);
+    this.handoffs.tick(cx);
     const now = Date.now();
     const sp = spaces(), ms = machines();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes(), ms);
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now, ms)) cx.notify();
+  }
+
+  getSnippet(address, status, seq, report) {
+    if (status !== "blocked" && status !== "done") return "";
+    if (typeof report === "string" && report.trim()) {
+      const fromReport = extractLastLine(report);
+      if (fromReport) return fromReport;
+    }
+    const sig = `${status}:${seq ?? 0}`;
+    const cached = this.lineCache.get(address);
+    try {
+      const head = terminalRows(address, 0, 1);
+      if (head && head.total > 0) {
+        const from = Math.max(0, head.total - 20);
+        const view = terminalRows(address, from, head.total - from);
+        if (view?.rows?.length) {
+          const text = view.rows.map(r => r.cells.map(c => c.text).join("")).join("\n");
+          const line = extractLastLine(text);
+          if (line) {
+            this.lineCache.set(address, { sig, line, at: Date.now() });
+            return line;
+          }
+        }
+      }
+    } catch {}
+    if (!checking() && (!cached || (cached.sig !== sig && Date.now() - cached.at > 3000))) {
+      this.pendingSnippets.set(address, sig);
+    }
+    return cached?.line ?? "";
+  }
+
+  drainSnippets(cx) {
+    if (checking() || !this.pendingSnippets.size) return;
+    const entries = [...this.pendingSnippets.entries()];
+    this.pendingSnippets.clear();
+    for (const [address, sig] of entries) {
+      if (this.lineInflight.has(address)) continue;
+      const cached = this.lineCache.get(address);
+      if (cached && cached.sig === sig) continue;
+      if (cached && Date.now() - cached.at < 3000) continue;
+      this.lineInflight.add(address);
+      cx.spawn(async cx => {
+        try {
+          const res = await hc(["read", address, "--lines", "18"]);
+          if (res.code === 0) {
+            const line = extractLastLine(res.stdout);
+            this.lineCache.set(address, { sig, line, at: Date.now() });
+            if (line) cx.notify();
+          } else {
+            this.lineCache.set(address, { sig, line: cached?.line ?? "", at: Date.now() });
+          }
+        } catch {
+          this.lineCache.set(address, { sig, line: cached?.line ?? "", at: Date.now() });
+        } finally {
+          this.lineInflight.delete(address);
+        }
+      });
+    }
+  }
+
+  nextBlockedTarget() {
+    const q = this.blockedQueue;
+    if (!q.length) return null;
+    const f = focused();
+    const curIdx = q.findIndex(item => item.address === f?.agent || (item.pane && item.pane === f?.pane));
+    const idx = curIdx >= 0 ? (curIdx + 1) % q.length : this.blockedCursor % q.length;
+    return { item: q[idx], idx };
+  }
+
+  jumpNextBlocked() {
+    const next = this.nextBlockedTarget();
+    if (!next) return false;
+    this.blockedCursor = (next.idx + 1) % this.blockedQueue.length;
+    const t = next.item;
+    if (t.hasPane && t.pane) run("pane.focus", { pane: t.pane });
+    else run("terminal.peek", { terminal: t.address });
+    return true;
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -505,15 +591,16 @@ export class SpaceList {
     const a = req.address && agents().find(x => x.address === req.address);
     if (!a) return;
     const key = (a.app || a.program?.key || "").toLowerCase();
-    const supportsSlashRename = key.includes("antigravity") || key === "agy" || key.includes("claude");
-    if (!supportsSlashRename) return;
+    // Session-name slash command per agent: Claude / Antigravity use /rename, pi uses /name.
+    const slash = key.includes("antigravity") || key === "agy" || key.includes("claude") ? "/rename" : key === "pi" ? "/name" : null;
+    if (!slash) return;
     if (a.status === "working" || a.status === "blocked") {
       this.showNotice("Agent 忙碌中，仅更新了边栏名称", cx);
       return;
     }
     cx.spawn(async cx => {
       try {
-        const res = await hc(["send", a.address, `/rename ${name}`]);
+        const res = await hc(["send", a.address, `${slash} ${name}`]);
         if (res.code === 0) this.showNotice(`已同步重命名会话：${name}`, cx);
       } catch {}
     });
@@ -582,32 +669,7 @@ export class SpaceList {
   }
 
   executeHandoff(req, cx) {
-    cx.spawn(async () => {
-      const space = spaces().find(s => s.id === req.space);
-      const allPanes = panes();
-      const cwd = allPanes.find(p => p.pane === req.pane || p.terminal === req.address)?.cwd
-        || (space ? place(space, allPanes) : undefined);
-
-      let snippet = "";
-      try {
-        const res = await hc(["read", "--lines", "60", req.address]);
-        if (res.code === 0 && res.stdout) snippet = extractSummary(res.stdout);
-      } catch {}
-
-      const fromLabel = [req.title, req.program].filter(Boolean).join(" / ") || req.address;
-      const instruction = req.templatePrompt || "请先用 5 行以内概括下方会话的目标、已完成与未完成事项，然后直接继续未完成任务：";
-      const task = snippet
-        ? `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n${instruction}\n\n${snippet}`
-        : `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n${instruction}`;
-
-      run("tab.new", {
-        space: req.space,
-        ...(cwd ? { folder: cwd } : {}),
-        argv: req.argv,
-        task,
-        focus: true,
-      });
-    });
+    this.handoffs.enqueue(req, cx);
   }
 
   executeExport(req, cx) {
@@ -668,8 +730,8 @@ export class SpaceList {
     openOverlay({
       mod: "sheet-side-tree",
       kind: "popup",
-      width: 244,
-      height: 400,
+      width: 268,
+      height: 390,
       props: { menu: "agent", space: w.id, ...target },
     });
   }
@@ -847,12 +909,15 @@ export class SpaceList {
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              openOverlay({ mod: "sheet-side-tree", kind: "dialog", width: 520, height: 556, props: { menu: "new-space", machine: m ?? null } });
+            }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => run("space.new", { machine: m ?? "" }))
+        .on_click(() => openOverlay({ mod: "sheet-side-tree", kind: "dialog", width: 520, height: 556, props: { menu: "new-space", machine: m ?? null } }))
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
@@ -1112,7 +1177,37 @@ export class SpaceList {
     }
     setAgentOrder(orderedAll.map(a => a.address));
     const pinnedAgents = orderedAll.filter(a => a.pinned);
-    return { bySpace, shellsBySpace, historyBySpace, pinnedAgents, paneMeta, helpers, labels, listed, shownAgent: focused()?.agent };
+    const spaceMap = new Map(sp.map(s => [s.id, s]));
+    const snippets = new Map();
+    const blockedQueue = [];
+    for (const a of orderedAll) {
+      const title = labels.get(a.address) || a.program?.name || "Agent";
+      const spaceName = spaceMap.get(a.space)?.name ?? a.space_name ?? "";
+      const snip = this.getSnippet(a.address, a.status, a.seq, termByAddr.get(a.address)?.report);
+      if (snip) snippets.set(a.address, snip);
+      if (a.status === "blocked") {
+        blockedQueue.push({ address: a.address, pane: a.pane, hasPane: true, title, spaceName, isSub: false, snippet: snip });
+      }
+      for (const k of helpers.get(a.address) ?? []) {
+        const subTitle = k.terminal.name || k.terminal.template || k.terminal.program?.name || k.terminal.address;
+        const subSnip = this.getSnippet(k.terminal.address, k.status, k.terminal.seq, k.terminal.report);
+        if (subSnip) snippets.set(k.terminal.address, subSnip);
+        if (k.status === "blocked") {
+          blockedQueue.push({
+            address: k.terminal.address,
+            pane: k.terminal.pane ?? null,
+            hasPane: listed.has(k.terminal.address),
+            title: subTitle,
+            parentTitle: title,
+            spaceName,
+            isSub: true,
+            snippet: subSnip,
+          });
+        }
+      }
+    }
+    this.blockedQueue = blockedQueue;
+    return { bySpace, shellsBySpace, historyBySpace, pinnedAgents, paneMeta, helpers, labels, snippets, listed, shownAgent: focused()?.agent };
   }
 
   renderPinnedAgent(a, w, { paneMeta, labels }, t, navIndex) {
@@ -1149,7 +1244,7 @@ export class SpaceList {
       .child(agentStatusMark(t, a.status));
   }
 
-  renderSpaceAgents(r, spaceAgents, { paneMeta, helpers, labels, listed, shownAgent }, t, navIndex = -1, hasTrailing = false) {
+  renderSpaceAgents(r, spaceAgents, { paneMeta, helpers, labels, snippets, listed, shownAgent }, t, navIndex = -1, hasTrailing = false) {
     const baseIndent = r.tree ? 30 : 14;
     const dragFromIdx = this.dragAgent?.space === r.w.id ? spaceAgents.findIndex(x => x.address === this.dragAgent.address) : -1;
     return spaceAgents.flatMap((a, idx) => {
@@ -1157,6 +1252,7 @@ export class SpaceList {
       const kids = helpers.get(a.address) ?? [];
       const pic = agentIcon(a.program, 15, t);
       const title = labels.get(a.address) || a.program?.name || "Agent";
+      const snippet = snippets?.get(a.address) || "";
       const isWorking = a.status === "working";
       const activeText = a.focused || a.status === "blocked" || isWorking;
       const meta = paneMeta.get(a.pane);
@@ -1165,7 +1261,7 @@ export class SpaceList {
       const navOn = navIdx === navIndex;
       const dragging = this.dragAgent?.space === r.w.id && this.dragAgent.address === a.address;
       const dropHere = this.dragAgent?.space === r.w.id && this.overAgent === a.address && this.dragAgent.address !== a.address;
-      const tip = [r.w.name, meta?.cwd, meta?.branch, dur].filter(Boolean).join(" · ");
+      const tip = [r.w.name, meta?.cwd, meta?.branch, dur, snippet].filter(Boolean).join(" · ");
 
       const agentRow = h_flex()
         .relative()
@@ -1235,16 +1331,32 @@ export class SpaceList {
         .when(Boolean(dur), el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(dur)))
         .child(agentStatusMark(t, a.status));
 
-      const subRows = kids.map(({ terminal: k, status, lines }, kIdx) => {
+      const agentPreview = snippet ? [h_flex()
+        .relative()
+        .id(`space-tree-ag-snip-${r.w.id}-${a.address}`)
+        .h(18)
+        .pl(baseIndent + 20)
+        .pr(8)
+        .items_center()
+        .rounded(5)
+        .cursor_pointer()
+        .tooltip(snippet)
+        .hover(s => s.bg(t.hover))
+        .on_click(() => run("pane.focus", { pane: a.pane }))
+        .when(!(lastAgent && !kids.length), el => el.child(div().absolute().left(baseIndent).top(-2).bottom(-2).w(1.5).bg(t.input)))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(a.status === "blocked" ? t.blocked : t.dim).child(snippet))] : [];
+
+      const subRows = kids.flatMap(({ terminal: k, status, lines }, kIdx) => {
         const subPic = agentIcon(k.program, 14, t);
         const subTitle = k.name || k.template || k.program?.name || k.address;
+        const subSnippet = snippets?.get(k.address) || "";
         const activeSub = k.address === shownAgent;
         const hasPane = listed.has(k.address);
         const subWorking = status === "working";
         const subLast = kIdx === kids.length - 1;
         const subNavIdx = this.navTargets.push({ kind: "agent", pane: k.pane ?? null, address: k.address, hasPane, key: `sub:${k.address}` }) - 1;
         const subNavOn = subNavIdx === navIndex;
-        return h_flex()
+        const row = h_flex()
           .relative()
           .id(`space-tree-sub-${r.w.id}-${a.address}-${k.address}`)
           .h(28)
@@ -1256,6 +1368,7 @@ export class SpaceList {
           .flex_none()
           .items_center()
           .cursor_pointer()
+          .when(Boolean(subSnippet), el => el.tooltip(subSnippet))
           .when(activeSub, el => el.bg(t.selected))
           .when(!activeSub && subNavOn, el => el.bg(t.hover).border_1().border_color(t.accent))
           .when(!activeSub && !subNavOn, el => el.hover(s => s.bg(t.hover)))
@@ -1278,8 +1391,25 @@ export class SpaceList {
           .when(Boolean(subPic), el => el.child(subPic))
           .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(activeSub || subWorking ? t.foreground : t.muted).child(subTitle))
           .child(agentStatusMark(t, status));
+        if (!subSnippet) return [row];
+        const subPreview = h_flex()
+          .relative()
+          .id(`space-tree-sub-snip-${r.w.id}-${a.address}-${k.address}`)
+          .h(17)
+          .pl(baseIndent + 36)
+          .pr(8)
+          .items_center()
+          .rounded(5)
+          .cursor_pointer()
+          .tooltip(subSnippet)
+          .hover(s => s.bg(t.hover))
+          .on_click(() => run(hasPane ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+          .when(!lastAgent, el => el.child(div().absolute().left(baseIndent).top(-2).bottom(-2).w(1.5).bg(t.input)))
+          .when(!subLast, el => el.child(div().absolute().left(baseIndent + 18).top(-2).bottom(-2).w(1.5).bg(t.input)))
+          .child(div().flex_1().min_w(0).truncate().text_size(10.8).text_color(status === "blocked" ? t.blocked : t.dim).child(subSnippet));
+        return [row, subPreview];
       });
-      return [agentRow, ...subRows];
+      return [agentRow, ...agentPreview, ...subRows];
     });
   }
 
@@ -1562,12 +1692,20 @@ export class SpaceList {
     }
     const counts = new Map(PALETTE.map(([token]) => [token, 0]));
     for (const color of Object.values(colors)) if (counts.has(color)) counts.set(color, counts.get(color) + 1);
+    const pending = shared("spacesTree.pendingSpaceColor");
+    const pendingFresh = pending && pending.color && Date.now() - (pending.at ?? 0) < 15000 ? pending : null;
     for (const p of sp) {
       if (colors[p.id] || p.name === "~") continue;
       let color = DEFAULT_COLOR;
-      for (const [token, count] of counts) if (count < counts.get(color)) color = token;
+      const pFolder = (p.folder || "").replace(/\/+$/, "") || "/";
+      if (pendingFresh && (pendingFresh.folder === pFolder || (pendingFresh.name && pendingFresh.name === p.name))) {
+        color = pendingFresh.color;
+        setShared("spacesTree.pendingSpaceColor", null);
+      } else {
+        for (const [token, count] of counts) if (count < counts.get(color)) color = token;
+      }
       colors[p.id] = color;
-      counts.set(color, counts.get(color) + 1);
+      counts.set(color, (counts.get(color) ?? 0) + 1);
       changed = true;
     }
     if (changed) setShared("space.colors", colors);

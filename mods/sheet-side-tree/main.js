@@ -3,12 +3,14 @@ import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
+import { NewSpaceDialog } from "./new-space.js";
 import { SpaceList } from "./spaces.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 export default class SheetSide extends View {
   init(_props, cx) {
     const options = props();
+    if (options?.menu === "new-space") { this.newSpace = new NewSpaceDialog(options, cx); return; }
     if (options?.menu) { this.menu = new SidebarMenu(options, cx); return; }
     this.part = options?.part ?? "spaces";
     const persist = !checking();
@@ -130,6 +132,42 @@ export default class SheetSide extends View {
     cx.notify();
   }
 
+  handoffBanners(t, narrow) {
+    const jobs = this.spaces?.handoffs?.activeJobs() ?? [];
+    if (!jobs.length || narrow) return [];
+    return jobs.map((job) => h_flex().id(`ho-job-${job.id}`).mx(8).mb(5).px(8).py(5).gap(7).flex_none().items_center()
+      .rounded(7).bg(t.selected).border_1().border_color(t.accent + "55")
+      .child(icon("spinner", 12).text_color(t.accent).spin(900))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(job.detail).child(job.detail))
+      .child(div().id(`ho-cancel-${job.id}`).px(6).py(2).rounded(5).flex_none().text_size(10.5).font_medium()
+        .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+        .on_click((_e, cx) => { cx.stop_propagation(); this.spaces.handoffs.cancel(job.id, cx); })
+        .child("Cancel")));
+  }
+
+  blockedBanner(t, narrow) {
+    const q = this.spaces?.blockedQueue ?? [];
+    if (!q.length) return null;
+    const next = this.spaces.nextBlockedTarget()?.item ?? q[0];
+    const label = q.length === 1 ? `Needs you · ${next.title}` : `${q.length} need you · ${next.title}`;
+    const tip = [next.spaceName, next.parentTitle ? `${next.parentTitle} › ${next.title}` : next.title, next.snippet].filter(Boolean).join(" · ");
+    const jump = (_e, cx) => { this.spaces.jumpNextBlocked(); cx.notify(); };
+    if (narrow) {
+      return h_flex().id("blocked-queue-rail").w(28).h(22).mx("auto").mb(4).flex_none().items_center().justify_center()
+        .rounded(6).bg(t.blocked + "26").text_color(t.blocked).text_size(11).font_bold().cursor_pointer()
+        .hover(s => s.bg(t.blocked + "3d")).tooltip(tip || label).on_click(jump).child(`!${q.length}`);
+    }
+    return h_flex().id("blocked-queue-banner").mx(8).mb(6).px(8).py(5).gap(7).flex_none().items_center()
+      .rounded(7).bg(t.blocked + "1a").border_1().border_color(t.blocked + "4d").cursor_pointer()
+      .hover(s => s.bg(t.blocked + "28")).tooltip(tip || label).on_click(jump)
+      .child(h_flex().h(17).px(5).flex_none().items_center().justify_center().rounded_full()
+        .bg(t.blocked).text_color(t.background).text_size(10.5).font_bold().child(String(q.length)))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().truncate().text_size(11.5).font_medium().text_color(t.foreground).child(label))
+        .when(Boolean(next.snippet), el => el.child(div().truncate().text_size(10.8).text_color(t.blocked).child(next.snippet))))
+      .child(div().flex_none().text_size(11).font_medium().text_color(t.blocked).child(q.length > 1 ? "Next →" : "Jump →"));
+  }
+
   spaceList(t, narrow, mac, width) {
     const searchRow = mac && !narrow && !window()?.fullscreen;
     const allSpaces = spaces();
@@ -169,7 +207,13 @@ export default class SheetSide extends View {
       .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
       .child(this.heading(t, narrow ? "" : "Spaces").mt(1).mx(narrow ? 0 : 8)
         .when(narrow, el => el.justify_center().px(0))
-        .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))
+        .child(this.button(t, "sheet-new-space", "plus", "New space", () => openOverlay({
+          mod: "sheet-side-tree",
+          kind: "dialog",
+          width: 520,
+          height: 556,
+          props: { menu: "new-space", machine: spaces().find(s => s.active)?.machine ?? null },
+        }))))
       .when(!narrow, el => el.child(
         h_flex().id("spaces-tree-filter").h(30).mx(10).mb(8).px(4).gap(6).flex_none().items_center()
           .border_b(1).border_color(this.filterFocused ? t.accent : t.border)
@@ -187,6 +231,8 @@ export default class SheetSide extends View {
       .when(Boolean(this.spaces.notice) && !narrow, el => el.child(
         div().mx(8).mb(4).px(8).py(4).rounded(6).flex_none().bg(t.selected).text_size(11).text_color(t.foreground).truncate().child(this.spaces.notice),
       ))
+      .children(this.handoffBanners(t, narrow))
+      .when(Boolean(this.spaces.blockedQueue?.length), el => el.child(this.blockedBanner(t, narrow)))
       .child(v_flex().id("sheet-spaces").flex_1().min_h(0).px(narrow ? 0 : 8)
         .overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         .on_size_change((_size, cx) => {
@@ -217,6 +263,7 @@ export default class SheetSide extends View {
 
   render() {
     const t = theme();
+    if (this.newSpace) return this.newSpace.render(t);
     if (this.menu) return this.menu.render(t);
     const root = layout();
     const node = findNode(root, SIDEBAR.id);

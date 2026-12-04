@@ -7,8 +7,8 @@ export function agentDuration(since) {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
-export function extractSummary(rawText) {
-  if (!rawText) return "";
+function cleanTerminalLines(rawText) {
+  if (!rawText) return [];
   const noAnsi = rawText.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "");
   const lines = noAnsi.replace(/\r\n/g, "\n").split("\n").map(l => {
     const idx = l.lastIndexOf("\r");
@@ -18,12 +18,28 @@ export function extractSummary(rawText) {
   let prev = "";
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed || /^[─━═\-_.~*·•\s]{4,}$/.test(trimmed) || trimmed === prev) continue;
+    if (!trimmed || /^[─━═\-_.~*·•│╭╮╰╯┌┐└┘├┤┬┴┼\s]{3,}$/.test(trimmed) || trimmed === prev) continue;
     prev = trimmed;
     cleaned.push(line);
   }
-  const tail = cleaned.slice(-60).join("\n");
-  return tail.length > 1500 ? `...\n${tail.slice(-1500)}` : tail;
+  return cleaned;
+}
+
+export function extractSummary(rawText, maxLines = 60, maxChars = 1500) {
+  const tail = cleanTerminalLines(rawText).slice(-maxLines).join("\n");
+  return tail.length > maxChars ? `...\n${tail.slice(-maxChars)}` : tail;
+}
+
+const NOISE_LINE = /^(?:[>❯›$%#]+\s*|\?\s*for\s+shortcuts.*|esc\s+to\s+(?:cancel|interrupt|close).*|(?:shift\+)?tab\s+to\s+.*|ctrl\+[a-z]\b.*|press\s+enter\b.*|type\s+a\s+message.*)$/i;
+
+export function extractLastLine(rawText, maxLen = 110) {
+  const lines = cleanTerminalLines(rawText);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const text = lines[i].replace(/^[│┃|]\s*/, "").replace(/\s*[│┃|]$/, "").replace(/\s+/g, " ").trim();
+    if (!text || text.length < 2 || NOISE_LINE.test(text)) continue;
+    return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
+  }
+  return "";
 }
 
 export function matchesTokens(haystack, tokens) {
