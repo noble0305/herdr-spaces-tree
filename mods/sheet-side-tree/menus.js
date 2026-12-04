@@ -317,7 +317,7 @@ export class SidebarMenu {
   }
 
   agentItems(t) {
-    const { address, pane, tab, title, pinned, hasPane, isSub } = this.options;
+    const { address, pane, tab, title, pinned, hasPane, isSub, space: spaceId } = this.options;
     const close = () => closeOverlay(props().overlay);
     const items = [];
     if (hasPane && pane) {
@@ -398,6 +398,23 @@ export class SidebarMenu {
       icon: "x",
       separated: true,
       action: () => {
+        close();
+        if (hasPane && pane) run("pane.close", { pane });
+        else run("terminal.kill", { terminal: address });
+      },
+    });
+    items.push({
+      label: hasPane && pane ? "Close & remove" : "Stop & remove",
+      icon: "archive",
+      action: () => {
+        setShared("sheet-side-tree.historyAction", {
+          id: `${Date.now()}-${Math.random()}`,
+          kind: "purge",
+          space: spaceId,
+          address,
+          pane,
+          tab,
+        });
         close();
         if (hasPane && pane) run("pane.close", { pane });
         else run("terminal.kill", { terminal: address });
@@ -634,7 +651,7 @@ export class SidebarMenu {
       },
       {
         label: "Remove from history",
-        icon: "x",
+        icon: "minus",
         separated: true,
         action: () => {
           setShared("sheet-side-tree.historyAction", {
@@ -642,10 +659,28 @@ export class SidebarMenu {
             kind: "remove",
             space: spaceId,
             entryId: entry?.id,
+            pane: entry?.pane,
+            tab: entry?.tab,
           });
           close();
         },
       },
+      ...(entry?.isShell && entry?.pane ? [{
+        label: "Close & remove",
+        icon: "x",
+        action: () => {
+          setShared("sheet-side-tree.historyAction", {
+            id: `${Date.now()}-${Math.random()}`,
+            kind: "remove",
+            space: spaceId,
+            entryId: entry?.id,
+            pane: entry?.pane,
+            tab: entry?.tab,
+          });
+          close();
+          run("pane.close", { pane: entry.pane });
+        },
+      }] : []),
       {
         label: "Clear space history",
         icon: "x",

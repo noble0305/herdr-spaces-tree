@@ -238,6 +238,7 @@ export class SpaceList {
     this.pendingSnippets = new Map();
     this.blockedQueue = [];
     this.blockedCursor = 0;
+    this.purged = new Map(); // pane/address -> timestamp; prevents re-snapshotting during teardown
     this.handoffs = new HandoffManager(cx => cx?.notify(), (msg, cx) => this.showNotice(msg, cx));
     if (checking()) return;
     this.refreshMachines(cx);
@@ -267,7 +268,8 @@ export class SpaceList {
     if (histAct?.id && histAct.id !== this.lastHistoryActionId) {
       this.lastHistoryActionId = histAct.id;
       setShared("sheet-side-tree.historyAction", null);
-      if (histAct.kind === "remove") this.removeHistory(histAct.space, histAct.entryId, cx);
+      if (histAct.kind === "remove") this.removeHistory(histAct.space, histAct.entryId, cx, histAct);
+      else if (histAct.kind === "purge") this.purgeAgent(histAct, cx);
       else if (histAct.kind === "clear") this.clearHistory(histAct.space, cx);
     }
     const ren = shared("sheet-side-tree.syncRename");
@@ -629,20 +631,52 @@ export class SpaceList {
     });
   }
 
-  removeHistory(spaceId, entryId, cx) {
+  dropLastAgent(pane, tab) {
+    let dirty = false;
+    if (pane && pane in this.lastAgent) { delete this.lastAgent[pane]; dirty = true; }
+    if (tab && tab in this.lastAgent) { delete this.lastAgent[tab]; dirty = true; }
+    if (dirty) this.save("spacesTree.lastAgent", this.lastAgent);
+  }
+
+  removeHistory(spaceId, entryId, cx, extra = null) {
     const list = this.history[spaceId];
-    if (!Array.isArray(list)) return;
-    const next = list.filter(item => item.id !== entryId);
-    if (next.length) this.history[spaceId] = next;
-    else delete this.history[spaceId];
-    this.save("spacesTree.history", this.history);
+    if (Array.isArray(list)) {
+      const next = list.filter(item => item.id !== entryId
+        && !(extra?.address && item.address === extra.address)
+        && !(extra?.pane && item.pane === extra.pane));
+      if (next.length) this.history[spaceId] = next;
+      else delete this.history[spaceId];
+      this.save("spacesTree.history", this.history);
+    }
+    this.dropLastAgent(extra?.pane, extra?.tab);
     if (cx) cx.notify();
   }
 
+  purgeAgent(req, cx) {
+    const now = Date.now();
+    for (const [k, ts] of this.purged) if (now - ts > 5000) this.purged.delete(k);
+    if (req.address) this.purged.set(req.address, now);
+    if (req.pane) this.purged.set(req.pane, now);
+    this.removeHistory(req.space, `${req.space}:${req.address}`, cx, req);
+  }
+
   clearHistory(spaceId, cx) {
-    if (!(spaceId in this.history)) return;
-    delete this.history[spaceId];
-    this.save("spacesTree.history", this.history);
+    const sp = spaces().find(s => s.id === spaceId);
+    let dirty = false;
+    for (const tab of sp?.tabs ?? []) {
+      if (tab.id in this.lastAgent) { delete this.lastAgent[tab.id]; dirty = true; }
+    }
+    for (const p of panes()) {
+      if (sp?.tabs?.some(t => t.id === p.tab) && p.pane in this.lastAgent) {
+        delete this.lastAgent[p.pane];
+        dirty = true;
+      }
+    }
+    if (dirty) this.save("spacesTree.lastAgent", this.lastAgent);
+    if (spaceId in this.history) {
+      delete this.history[spaceId];
+      this.save("spacesTree.history", this.history);
+    }
     if (cx) cx.notify();
   }
 
@@ -1043,6 +1077,8 @@ export class SpaceList {
     let snapDirty = false;
     let histDirty = false;
     for (const a of list) {
+      const purgedAt = this.purged.get(a.address) ?? this.purged.get(a.pane) ?? 0;
+      if (purgedAt && now - purgedAt < 5000) continue;
       const runArgv = findRunForAgent(a);
       const snap = {
         app: a.app || a.program?.key || "",
@@ -1458,6 +1494,10 @@ export class SpaceList {
           cx.stop_propagation();
           this.historyMenu(r.w, {
             id: `${r.w.id}:${sh.pane}`,
+            pane: sh.pane,
+            tab: sh.tab,
+            terminal: sh.terminal,
+            isShell: true,
             title: label,
             programKey: snap?.app || "",
             programName: snap?.name || "Agent",
