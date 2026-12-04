@@ -1,9 +1,15 @@
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { closeOverlay, exec, keys, knownAgents, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
 
 const KNOWN_AGENTS = "new-menu.agents";
+const HANDOFF_TEMPLATES = [
+  { id: "default", label: "Summarize & continue", prompt: "请先用 5 行以内概括下方会话的目标、已完成与未完成事项，然后直接继续未完成任务：" },
+  { id: "review", label: "Code review", prompt: "请对下方会话涉及的改动进行代码审查（Code Review），指出潜在 Bug、边界问题与改进建议：" },
+  { id: "continue", label: "Continue coding", prompt: "请基于下方会话上下文直接继续编码实现未完成部分，并验证相关测试通过：" },
+  { id: "test", label: "Write tests", prompt: "请针对下方会话上下文中的改动补充单元测试或集成测试并运行验证：" },
+];
 
 export function formatShortcut(keys, mac) {
   const labels = mac
@@ -62,8 +68,20 @@ export class SidebarMenu {
     this.at = 0;
     this.colors = false;
     this.focus = cx.focus_handle();
+    if (options.menu === "rename") {
+      this.renameText = options.title ?? "";
+      this.renameInput = InputState.new({ value: this.renameText, placeholder: "Agent / Tab name" });
+      if (this.renameText) this.renameInput.set_selected_range({ start: 0, end: this.renameText.length });
+      this.renameInput.on("change", (_e, cx) => { this.renameText = this.renameInput.value(); cx.notify(); });
+      this.renameInput.on("submit", () => this.submitRename());
+      this.renameInput.focus();
+      cx.timer.after(100, () => this.renameInput.focus());
+      return;
+    }
     this.focus.focus();
     this.scroll = ScrollHandle.new();
+    const savedTpl = localStorage.getItem("handoff.template") ?? "default";
+    this.templateIdx = Math.max(0, HANDOFF_TEMPLATES.findIndex(t => t.id === savedTpl));
     if (options.menu !== "space" && options.menu !== "agent") {
       cx.spawn(async cx => {
         try { this.coreMachines = await coreMachines(); cx.notify(); } catch {}
@@ -171,13 +189,33 @@ export class SidebarMenu {
     closeOverlay(props().overlay);
   }
 
+  submitRename() {
+    const { pane, tab } = this.options;
+    const name = this.renameText.trim();
+    closeOverlay(props().overlay);
+    if (pane) run("pane.rename", { pane, name });
+    if (tab) {
+      const tabPanes = panes().filter(p => p.tab === tab);
+      if (tabPanes.length <= 1) run("tab.rename", { id: tab, name });
+    }
+  }
+
   agentItems(t) {
-    const { address, pane, pinned, hasPane, isSub } = this.options;
+    const { address, pane, tab, title, pinned, hasPane, isSub } = this.options;
     const close = () => closeOverlay(props().overlay);
     const items = [];
     if (hasPane && pane) {
       items.push({ label: "Focus", icon: "terminal", action: () => { close(); run("pane.focus", { pane }); } });
-      items.push({ label: "Rename", icon: "square-pen", action: () => { close(); run("pane.rename", { pane }); } });
+      items.push({ label: "Rename", icon: "square-pen", action: () => {
+        close();
+        openOverlay({
+          mod: "sheet-side-tree",
+          kind: "dialog",
+          width: 380,
+          height: 195,
+          props: { menu: "rename", pane, tab, title },
+        });
+      } });
       if (!isSub) {
         items.push({ label: pinned ? "Unpin" : "Pin to top", icon: pinned ? "pin-off" : "pin", action: () => {
           close();
@@ -189,14 +227,25 @@ export class SidebarMenu {
       items.push({ label: "Keep as tab", icon: "plus", action: () => { close(); run("terminal.keep", { terminal: address, place: "tab" }); } });
     }
 
+    const tpl = HANDOFF_TEMPLATES[this.templateIdx ?? 0] ?? HANDOFF_TEMPLATES[0];
+    items.push({
+      label: `Mode: ${tpl.label}`,
+      icon: "settings",
+      hint: "Click to cycle",
+      separated: true,
+      action: () => {
+        this.templateIdx = ((this.templateIdx ?? 0) + 1) % HANDOFF_TEMPLATES.length;
+        localStorage.setItem("handoff.template", HANDOFF_TEMPLATES[this.templateIdx].id);
+      },
+    });
+
     const installedAgents = (this.agents ?? []).filter(a => a.installed);
-    installedAgents.forEach((a, idx) => {
+    installedAgents.forEach(a => {
       items.push({
         label: `Hand off to ${a.name}`,
         iconEl: a.icon
           ? (a.tint ? svg(a.icon).size(14).flex_none().text_color(t.muted) : image(a.icon).size(14).flex_none())
           : icon("terminal", 14).text_color(t.muted),
-        separated: idx === 0,
         action: () => {
           const opts = { ...this.options };
           setShared("sheet-side-tree.handoff", {
@@ -206,11 +255,48 @@ export class SidebarMenu {
             pane: opts.pane,
             title: opts.title,
             program: opts.program,
+            templatePrompt: tpl.prompt,
             argv: a.run,
           });
           close();
         },
       });
+    });
+
+    items.push({
+      label: "Copy summary",
+      icon: "copy",
+      separated: true,
+      action: () => {
+        const opts = { ...this.options };
+        setShared("sheet-side-tree.export", {
+          id: `${Date.now()}-${Math.random()}`,
+          mode: "clipboard",
+          space: opts.space,
+          address: opts.address,
+          pane: opts.pane,
+          title: opts.title,
+          program: opts.program,
+        });
+        close();
+      },
+    });
+    items.push({
+      label: "Save as Markdown",
+      icon: "file-text",
+      action: () => {
+        const opts = { ...this.options };
+        setShared("sheet-side-tree.export", {
+          id: `${Date.now()}-${Math.random()}`,
+          mode: "markdown",
+          space: opts.space,
+          address: opts.address,
+          pane: opts.pane,
+          title: opts.title,
+          program: opts.program,
+        });
+        close();
+      },
     });
 
     items.push({
@@ -226,7 +312,25 @@ export class SidebarMenu {
     return items;
   }
 
+  renderRename(t) {
+    const btn = (id, text, primary, action) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
+      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().cursor_pointer()
+      .hover(s => s.opacity(0.88)).on_click(action).child(text);
+    return v_flex().id("agent-rename-dialog").track_focus(this.focus)
+      .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); } })
+      .w_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground)
+      .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().child("Rename agent"))
+        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+      .child(div().pt(14).pb(6).text_size(11.5).text_color(t.dim).child("Name (empty restores default)"))
+      .child(Input.new(this.renameInput).h(36).px(10).rounded(9).border_1().border_color(t.accent).bg(t.background).text_size(12.8).text_color(t.foreground))
+      .child(h_flex().pt(18).gap(8).justify_end()
+        .child(btn("ar-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
+        .child(btn("ar-save", "Save", true, () => this.submitRename())));
+  }
+
   render(t) {
+    if (this.options.menu === "rename") return this.renderRename(t);
     const menu = this.options.menu === "space"
       ? this.spaceItems(t)
       : this.options.menu === "agent"

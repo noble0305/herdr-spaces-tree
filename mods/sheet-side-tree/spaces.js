@@ -5,7 +5,8 @@
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, spaces, machines, panes, focused, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
+import { agents, terminals, spaces, machines, panes, focused, run, openOverlay, exec, hc, shared, setShared, setAgentOrder, watchFolder, window, checking, layoutOptions, writeTextFile } from "herdr";
+import { agentDuration, extractSummary, matchesTokens, sortSpaceAgents } from "./utils.js";
 
 const cleanAgentTitle = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
 const AGENT_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
@@ -159,7 +160,16 @@ export class SpaceList {
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     try { this.foldedSpaces = new Set(JSON.parse(localStorage.getItem("spacesTree.folded") ?? "[]")); } catch { this.foldedSpaces = new Set(); }
+    try {
+      const savedOrder = JSON.parse(localStorage.getItem("spacesTree.agentOrder") ?? "{}");
+      this.agentOrder = savedOrder && typeof savedOrder === "object" && !Array.isArray(savedOrder) ? savedOrder : {};
+    } catch { this.agentOrder = {}; }
+    this.dragAgent = null;
+    this.overAgent = null;
+    this.navTargets = [];
+    this.notice = null;
     this.lastHandoffId = null;
+    this.lastExportId = null;
     if (checking()) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
@@ -177,6 +187,12 @@ export class SpaceList {
       this.lastHandoffId = req.id;
       setShared("sheet-side-tree.handoff", null);
       this.executeHandoff(req, cx);
+    }
+    const exp = shared("sheet-side-tree.export");
+    if (exp?.id && exp.id !== this.lastExportId) {
+      this.lastExportId = exp.id;
+      setShared("sheet-side-tree.export", null);
+      this.executeExport(exp, cx);
     }
     const now = Date.now();
     const sp = spaces(), ms = machines();
@@ -386,6 +402,17 @@ export class SpaceList {
     });
   }
 
+  showNotice(text, cx) {
+    this.notice = text;
+    cx.notify();
+    cx.timer.after(2600, cx => {
+      if (this.notice === text) {
+        this.notice = null;
+        cx.notify();
+      }
+    });
+  }
+
   executeHandoff(req, cx) {
     cx.spawn(async () => {
       const space = spaces().find(s => s.id === req.space);
@@ -395,17 +422,15 @@ export class SpaceList {
 
       let snippet = "";
       try {
-        const res = await hc(["read", "--lines", "80", req.address]);
-        if (res.code === 0 && res.stdout) {
-          const cleaned = res.stdout.replace(/\r\n/g, "\n").trim();
-          snippet = cleaned.length > 2000 ? `...\n${cleaned.slice(-2000)}` : cleaned;
-        }
+        const res = await hc(["read", "--lines", "60", req.address]);
+        if (res.code === 0 && res.stdout) snippet = extractSummary(res.stdout);
       } catch {}
 
       const fromLabel = [req.title, req.program].filter(Boolean).join(" / ") || req.address;
+      const instruction = req.templatePrompt || "请先用 5 行以内概括下方会话的目标、已完成与未完成事项，然后直接继续未完成任务：";
       const task = snippet
-        ? `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n请接手以下会话上下文并继续完成未尽任务：\n\n${snippet}`
-        : `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n请接手当前工作目录的未尽任务。`;
+        ? `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n${instruction}\n\n${snippet}`
+        : `[Handoff from ${fromLabel}${cwd ? ` in ${cwd}` : ""}]\n${instruction}`;
 
       run("tab.new", {
         space: req.space,
@@ -414,6 +439,56 @@ export class SpaceList {
         task,
         focus: true,
       });
+    });
+  }
+
+  executeExport(req, cx) {
+    cx.spawn(async cx => {
+      const space = spaces().find(s => s.id === req.space);
+      const allPanes = panes();
+      const cwd = allPanes.find(p => p.pane === req.pane || p.terminal === req.address)?.cwd
+        || (space ? place(space, allPanes) : "");
+
+      let snippet = "";
+      try {
+        const res = await hc(["read", "--lines", "120", req.address]);
+        if (res.code === 0 && res.stdout) snippet = extractSummary(res.stdout);
+      } catch {}
+
+      const now = new Date();
+      const pad = n => String(n).padStart(2, "0");
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const fromLabel = [req.title, req.program].filter(Boolean).join(" / ") || req.address;
+      const md = [
+        `# Session Handoff: ${fromLabel}`,
+        "",
+        `- **Time**: ${now.toLocaleString()}`,
+        ...(space ? [`- **Space**: ${space.name}`] : []),
+        ...(cwd ? [`- **Directory**: \`${cwd}\``] : []),
+        "",
+        "## Recent Context",
+        "",
+        "```text",
+        snippet || "(No terminal output captured)",
+        "```",
+        "",
+      ].join("\n");
+
+      if (req.mode === "clipboard" || !cwd || space?.machine) {
+        cx.write_to_clipboard(md);
+        this.showNotice(req.mode === "clipboard" ? "Copied summary to clipboard" : "Copied summary (remote/no cwd)", cx);
+        return;
+      }
+
+      const sep = cwd.includes("\\") ? "\\" : "/";
+      const targetFile = `${cwd.replace(/[\\/]+$/, "")}${sep}handoff-${stamp}.md`;
+      try {
+        await writeTextFile(targetFile, md, null);
+        this.showNotice(`Saved handoff-${stamp}.md`, cx);
+      } catch {
+        cx.write_to_clipboard(md);
+        this.showNotice("Save failed; copied to clipboard", cx);
+      }
     });
   }
 
@@ -486,21 +561,50 @@ export class SpaceList {
   }
 
   // The rows, under a header per machine once one isn't this computer.
-  grouped(t, collapsed, sp, ms, colors) {
+  grouped(t, collapsed, sp, ms, colors, query = "", navIndex = -1) {
     const rows = this.ordered(sp, ms);
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
     const agentTree = this.buildAgentTree(sp);
+    const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const filtering = tokens.length > 0;
+    this.navTargets = [];
+    const spaceMap = new Map(sp.map(s => [s.id, s]));
+
+    const agentSearchText = (a, w) => {
+      const title = agentTree.labels.get(a.address) || a.program?.name || "";
+      const st = a.status === "blocked" ? "blocked needs you" : (a.status || "");
+      return `${w?.name ?? ""} ${title} ${a.program?.name ?? ""} ${st}`;
+    };
+
     const drawItems = r => {
       const fill = markFill(t, colors[r.w.id]);
       if (collapsed) return [this.compact(r, t, fill)];
-      const spaceAgents = agentTree.bySpace.get(r.w.id) ?? [];
-      const hasFocusedAgent = spaceAgents.some(a =>
+      const allSpaceAgents = agentTree.bySpace.get(r.w.id) ?? [];
+      const spaceHit = matchesTokens(`${r.w.name} ${r.g?.name ?? ""} ${r.g?.branch ?? ""}`, tokens);
+      const visibleAgents = !filtering || spaceHit
+        ? allSpaceAgents
+        : allSpaceAgents.filter(a => matchesTokens(agentSearchText(a, r.w), tokens));
+      if (filtering && !spaceHit && !visibleAgents.length) return [];
+
+      const navKey = `space:${r.w.id}`;
+      const spaceNavIdx = this.navTargets.push({ kind: "space", id: r.w.id, key: navKey }) - 1;
+      const hasFocusedAgent = visibleAgents.some(a =>
         a.focused || (agentTree.helpers.get(a.address) ?? []).some(k => k.terminal.address === agentTree.shownAgent)
       );
-      const spaceRow = this.row(r, t, fill, fromIndex, sp, spaceAgents, hasFocusedAgent);
-      if (!spaceAgents.length || this.foldedSpaces.has(r.w.id)) return [spaceRow, div().h(2).flex_none()];
-      return [spaceRow, ...this.renderSpaceAgents(r, spaceAgents, agentTree, t), div().h(7).flex_none()];
+      const spaceRow = this.row(r, t, fill, fromIndex, sp, visibleAgents, hasFocusedAgent, filtering, spaceNavIdx === navIndex);
+      if (!visibleAgents.length || (!filtering && this.foldedSpaces.has(r.w.id))) return [spaceRow, div().h(2).flex_none()];
+      return [spaceRow, ...this.renderSpaceAgents(r, visibleAgents, agentTree, t, navIndex), div().h(7).flex_none()];
     };
+
+    const pinnedHeader = !collapsed && !filtering && agentTree.pinnedAgents.length
+      ? [
+          h_flex().id("pinned-agents-head").h(24).px(8).mt(2).items_center().justify_between().text_size(11).font_medium().text_color(t.dim)
+            .child("Pinned")
+            .child(div().child(String(agentTree.pinnedAgents.length))),
+          ...agentTree.pinnedAgents.map(a => this.renderPinnedAgent(a, spaceMap.get(a.space), agentTree, t, navIndex)),
+          div().mx(8).my(4).h(1).bg(t.border).flex_none(),
+        ]
+      : [];
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
@@ -514,15 +618,16 @@ export class SpaceList {
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
       if (loading(null) && !rows.length) return [loadingRow(null)];
-      const items = [];
+      const items = [...pinnedHeader];
       for (const r of rows) {
-        if (r.w.active) this.activeAt = items.length;
-        items.push(...drawItems(r));
+        const rendered = drawItems(r);
+        if (r.w.active && rendered.length) this.activeAt = items.length;
+        items.push(...rendered);
       }
       return items;
     }
     const machineNames = [null, ...remote];
-    return machineNames.flatMap((m) => {
+    const machineItems = machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
       const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
@@ -587,6 +692,8 @@ export class SpaceList {
       before += items.length;
       return items;
     });
+    if (this.activeAt >= 0) this.activeAt += pinnedHeader.length;
+    return [...pinnedHeader, ...machineItems];
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
@@ -618,10 +725,26 @@ export class SpaceList {
       .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)));
   }
 
+  jumpToNav(index) {
+    const target = this.navTargets[index];
+    if (!target) return false;
+    if (target.kind === "agent") {
+      if (target.hasPane === false) run("terminal.peek", { terminal: target.address });
+      else run("pane.focus", { pane: target.pane });
+      return true;
+    }
+    if (target.kind === "space") {
+      run("space.select", { id: target.id });
+      return true;
+    }
+    return false;
+  }
+
   buildAgentTree(sp) {
     const list = agents();
     const allTerminals = terminals();
     const allPanes = panes();
+    const paneMeta = new Map(allPanes.map(p => [p.pane, p]));
     const listed = new Map(list.map(a => [a.address, a.status]));
     const families = new Map();
     for (const k of allTerminals) {
@@ -666,18 +789,71 @@ export class SpaceList {
       if (!bySpace.has(a.space)) bySpace.set(a.space, []);
       bySpace.get(a.space).push(a);
     }
-    return { bySpace, helpers, labels, listed, shownAgent: focused()?.agent };
+    const orderedAll = [];
+    for (const [spaceId, arr] of bySpace) {
+      const sorted = sortSpaceAgents(arr, this.agentOrder[spaceId]);
+      bySpace.set(spaceId, sorted);
+      orderedAll.push(...sorted);
+    }
+    setAgentOrder(orderedAll.map(a => a.address));
+    const pinnedAgents = orderedAll.filter(a => a.pinned);
+    return { bySpace, pinnedAgents, paneMeta, helpers, labels, listed, shownAgent: focused()?.agent };
   }
 
-  renderSpaceAgents(r, spaceAgents, { helpers, labels, listed, shownAgent }, t) {
+  renderPinnedAgent(a, w, { paneMeta, labels }, t, navIndex) {
+    const pic = agentIcon(a.program, 14, t);
+    const title = labels.get(a.address) || a.program?.name || "Agent";
+    const meta = paneMeta.get(a.pane);
+    const dur = agentDuration(a.since);
+    const navIdx = this.navTargets.push({ kind: "agent", pane: a.pane, address: a.address, hasPane: true, key: `pin:${a.address}` }) - 1;
+    const navOn = navIdx === navIndex;
+    const tip = [w?.name, meta?.cwd, meta?.branch, dur].filter(Boolean).join(" · ");
+    return h_flex()
+      .id(`pinned-ag-${a.address}`)
+      .h(28)
+      .px(8)
+      .gap(7)
+      .rounded(6)
+      .flex_none()
+      .items_center()
+      .cursor_pointer()
+      .tooltip(tip)
+      .when(a.focused, el => el.bg(t.selected))
+      .when(!a.focused && navOn, el => el.bg(t.hover).border_1().border_color(t.accent))
+      .when(!a.focused && !navOn, el => el.hover(s => s.bg(t.hover)))
+      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_mouse_down("right", (_e, cx) => {
+        cx.stop_propagation();
+        if (w) this.agentMenu(w, { address: a.address, pane: a.pane, tab: a.tab, title, program: a.program?.name || "", pinned: true, hasPane: true });
+      })
+      .when(Boolean(pic), el => el.child(pic))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(a.focused ? t.foreground : t.muted).child(title))
+      .when(Boolean(w?.name), el => div().max_w(64).truncate().text_size(10.5).text_color(t.dim).child(w.name))
+      .when(Boolean(dur), el => div().flex_none().text_size(10.5).text_color(t.dim).child(dur))
+      .child(agentStatusMark(t, a.status));
+  }
+
+  renderSpaceAgents(r, spaceAgents, { paneMeta, helpers, labels, listed, shownAgent }, t, navIndex = -1) {
     const baseIndent = r.tree ? 34 : 18;
+    const dragFromIdx = this.dragAgent?.space === r.w.id ? spaceAgents.findIndex(x => x.address === this.dragAgent.address) : -1;
     return spaceAgents.flatMap((a, idx) => {
       const lastAgent = idx === spaceAgents.length - 1;
       const kids = helpers.get(a.address) ?? [];
       const pic = agentIcon(a.program, 14, t);
       const title = labels.get(a.address) || a.program?.name || "Agent";
       const idle = a.status === "idle" && !a.focused;
+      const meta = paneMeta.get(a.pane);
+      const dir = meta?.cwd ? base(meta.cwd) : "";
+      const subInfo = [dir && dir !== r.w.name ? dir : "", meta?.branch && meta.branch !== "main" && meta.branch !== "master" ? meta.branch : ""].filter(Boolean).join("·");
+      const dur = agentDuration(a.since);
+      const navIdx = this.navTargets.push({ kind: "agent", pane: a.pane, address: a.address, hasPane: true, key: `ag:${a.address}` }) - 1;
+      const navOn = navIdx === navIndex;
+      const dragging = this.dragAgent?.space === r.w.id && this.dragAgent.address === a.address;
+      const dropHere = this.dragAgent?.space === r.w.id && this.overAgent === a.address && this.dragAgent.address !== a.address;
+      const tip = [r.w.name, meta?.cwd, meta?.branch, dur].filter(Boolean).join(" · ");
+
       const agentRow = h_flex()
+        .relative()
         .id(`space-tree-ag-${r.w.id}-${a.address}`)
         .h(28)
         .mt(2)
@@ -688,14 +864,50 @@ export class SpaceList {
         .flex_none()
         .items_center()
         .cursor_pointer()
+        .tooltip(tip)
         .when(a.focused, el => el.bg(t.selected))
-        .when(!a.focused, el => el.hover(s => s.bg(t.hover)))
-        .on_click(() => run("pane.focus", { pane: a.pane }))
+        .when(!a.focused && navOn, el => el.bg(t.hover).border_1().border_color(t.accent))
+        .when(!a.focused && !navOn, el => el.hover(s => s.bg(t.hover)))
+        .when(dragging && !dropHere, el => el.opacity(0.5))
+        .when(dropHere, el => el.child(div().absolute().left(baseIndent).right(4).h(2).bg(t.accent)
+          .when(dragFromIdx < idx, line => line.bottom(0))
+          .when(dragFromIdx > idx, line => line.top(0))))
+        .on_mouse_down("left", () => {
+          this.dragAgent = { space: r.w.id, address: a.address };
+          this.overAgent = a.address;
+        })
+        .on_mouse_move((_e, cx) => {
+          if (this.dragAgent?.space !== r.w.id) return;
+          if (this.overAgent !== a.address) {
+            this.overAgent = a.address;
+            cx.notify();
+          }
+        })
+        .on_mouse_up("left", (_e, cx) => {
+          const from = this.dragAgent;
+          const over = this.overAgent;
+          this.dragAgent = null;
+          this.overAgent = null;
+          if (from?.space === r.w.id && over && from.address !== over) {
+            const ids = spaceAgents.map(x => x.address);
+            const fromI = ids.indexOf(from.address);
+            const toI = ids.indexOf(over);
+            if (fromI !== -1 && toI !== -1) {
+              ids.splice(toI, 0, ids.splice(fromI, 1)[0]);
+              this.agentOrder[r.w.id] = ids;
+              this.save("spacesTree.agentOrder", this.agentOrder);
+            }
+          } else if (from?.address === a.address) {
+            run("pane.focus", { pane: a.pane });
+          }
+          cx.notify();
+        })
         .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
           this.agentMenu(r.w, {
             address: a.address,
             pane: a.pane,
+            tab: a.tab,
             title,
             program: a.program?.name || "",
             pinned: Boolean(a.pinned),
@@ -705,6 +917,8 @@ export class SpaceList {
         .child(treeConnector(t, lastAgent && !kids.length))
         .when(Boolean(pic), el => el.child(pic))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(idle ? t.muted : t.foreground).child(title))
+        .when(Boolean(subInfo), el => div().max_w(54).truncate().text_size(10.5).text_color(t.dim).child(subInfo))
+        .when(Boolean(dur), el => div().flex_none().text_size(10.5).text_color(t.dim).child(dur))
         .child(agentStatusMark(t, a.status));
 
       const subRows = kids.map(({ terminal: k, status, lines }) => {
@@ -712,6 +926,8 @@ export class SpaceList {
         const subTitle = k.name || k.template || k.program?.name || k.address;
         const activeSub = k.address === shownAgent;
         const hasPane = listed.has(k.address);
+        const subNavIdx = this.navTargets.push({ kind: "agent", pane: k.pane ?? null, address: k.address, hasPane, key: `sub:${k.address}` }) - 1;
+        const subNavOn = subNavIdx === navIndex;
         return h_flex()
           .id(`space-tree-sub-${r.w.id}-${a.address}-${k.address}`)
           .h(26)
@@ -724,13 +940,15 @@ export class SpaceList {
           .items_center()
           .cursor_pointer()
           .when(activeSub, el => el.bg(t.selected))
-          .when(!activeSub, el => el.hover(s => s.bg(t.hover)))
+          .when(!activeSub && subNavOn, el => el.bg(t.hover).border_1().border_color(t.accent))
+          .when(!activeSub && !subNavOn, el => el.hover(s => s.bg(t.hover)))
           .on_click(() => run(hasPane ? "pane.focus" : "terminal.peek", { terminal: k.address }))
           .on_mouse_down("right", (_e, cx) => {
             cx.stop_propagation();
             this.agentMenu(r.w, {
               address: k.address,
               pane: k.pane ?? null,
+              tab: k.tab ?? null,
               title: subTitle,
               program: k.program?.name || "",
               pinned: false,
@@ -749,13 +967,13 @@ export class SpaceList {
     });
   }
 
-  row({ w, i, g, tree }, t, fill, fromIndex, sp, spaceAgents = [], hasFocusedAgent = false) {
+  row({ w, i, g, tree }, t, fill, fromIndex, sp, spaceAgents = [], hasFocusedAgent = false, forceOpen = false, navSelected = false) {
     const on = w.active;
     const spaceSelected = on && !hasFocusedAgent;
     const emoji = EMOJI.exec(w.name)?.[0];
     const letters = lettersOn();
     const hasAgents = spaceAgents.length > 0;
-    const open = !this.foldedSpaces.has(w.id);
+    const open = forceOpen || !this.foldedSpaces.has(w.id);
     const topAgentStatus = spaceAgents.reduce((top, a) => (AGENT_RANK[a.status] ?? 0) > (AGENT_RANK[top] ?? 0) ? a.status : top, null);
     return v_flex()
       .relative()
@@ -766,7 +984,8 @@ export class SpaceList {
       .justify_center()
       .rounded(7)
       .when(spaceSelected, (el) => el.bg(t.selected))
-      .when(!spaceSelected, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!spaceSelected && navSelected, (el) => el.bg(t.hover).border_1().border_color(t.accent))
+      .when(!spaceSelected && !navSelected, (el) => el.hover((s) => s.bg(t.hover)))
       .when(on && hasFocusedAgent, (el) => el.child(div().absolute().left(2).top(7).bottom(7).w(2).rounded(1).bg(t.accent)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
@@ -858,7 +1077,7 @@ export class SpaceList {
       .child(div().absolute().right(2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
-  rows(t, collapsed, sp) {
+  rows(t, collapsed, sp, query = "", navIndex = -1) {
     const ms = machines();
     const colors = { ...(shared("space.colors") ?? {}) };
     let changed = false;
@@ -883,6 +1102,6 @@ export class SpaceList {
       changed = true;
     }
     if (changed) setShared("space.colors", colors);
-    return this.grouped(t, collapsed, sp, ms, colors);
+    return this.grouped(t, collapsed, sp, ms, colors, query, navIndex);
   }
 }
