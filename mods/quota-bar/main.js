@@ -75,6 +75,7 @@ function parseUsage(stdout) {
         label: b.window === "5h" ? "5-Hour Limit" : "Weekly Limit",
         shortLabel: b.window === "5h" ? "5h" : "W",
         pct: Math.max(0, Math.min(100, Math.round((b.remaining_fraction ?? 0) * 100))),
+        fraction: Math.max(0, Math.min(1, Number(b.remaining_fraction ?? 0))),
         resetAt: b.reset_time ? Date.parse(b.reset_time) || 0 : 0,
       })),
     };
@@ -85,10 +86,45 @@ function formatRemaining(resetAt, now) {
   if (!resetAt) return "";
   const diff = resetAt - now;
   if (diff <= 0) return "resetting";
-  const mins = Math.ceil(diff / 60000);
+  return formatSpan(diff);
+}
+
+function formatSpan(ms) {
+  const mins = Math.max(1, Math.ceil(ms / 60000));
   if (mins >= 1440) return `${Math.floor(mins / 1440)}d ${Math.floor((mins % 1440) / 60)}h`;
   if (mins >= 60) return `${Math.floor(mins / 60)}h ${mins % 60}m`;
   return `${mins}m`;
+}
+
+function bucketEstimate(b, now) {
+  const winMs = b.window === "5h" ? 5 * 3600000 : 7 * 86400000;
+  const remFrac = typeof b.fraction === "number" ? b.fraction : b.pct / 100;
+  const remMs = b.resetAt ? Math.max(0, b.resetAt - now) : 0;
+  if (b.pct <= 0) {
+    return { fast: false, short: "", detail: remMs > 0 ? `已耗尽 · ${formatSpan(remMs)} 后重置` : "已耗尽 · 即将重置" };
+  }
+  const elapsedMs = Math.max(0, Math.min(winMs, winMs - remMs));
+  const elapsedFrac = elapsedMs / winMs;
+  const usedFrac = Math.max(0, 1 - remFrac);
+  if (!b.resetAt || elapsedFrac < 0.02 || usedFrac < 0.01) {
+    return { fast: false, short: "", detail: usedFrac < 0.01 ? "几乎未消耗 · 充裕" : "周期刚开启" };
+  }
+  const pace = usedFrac / elapsedFrac;
+  const etaMs = (remFrac / usedFrac) * elapsedMs;
+  const etaStr = etaMs > 30 * 86400000 ? ">30d" : `~${formatSpan(etaMs)}`;
+  if (etaMs < remMs) {
+    return {
+      fast: true,
+      urgent: etaMs <= remMs * 0.4,
+      short: `耗尽${etaStr}`,
+      detail: `${pace.toFixed(1)}× 速率 · 按当前节奏约 ${formatSpan(etaMs)} 后耗尽`,
+    };
+  }
+  return {
+    fast: false,
+    short: `余${etaStr}`,
+    detail: `${pace.toFixed(1)}× 速率 · 预计可撑 ${etaStr}（可持续至重置）`,
+  };
 }
 
 function formatAgo(ts, now) {
@@ -263,7 +299,7 @@ export default class QuotaBar extends View {
 
   openPopup() {
     const hasCtx = Boolean(getCtx());
-    openOverlay({ mod: "quota-bar", kind: "popup", width: 356, height: hasCtx ? 364 : 296, props: { popup: true } });
+    openOverlay({ mod: "quota-bar", kind: "popup", width: 368, height: hasCtx ? 396 : 326, props: { popup: true } });
   }
 
   renderGroupSummary(g, t, now) {
@@ -273,9 +309,13 @@ export default class QuotaBar extends View {
       if (idx > 0) items.push(div().text_color(t.dim).child("·"));
       const low = b.pct < 25;
       const reset = formatRemaining(b.resetAt, now);
+      const est = bucketEstimate(b, now);
       items.push(h_flex().gap(3).items_center()
         .child(div().text_color(low ? tone(t, b.pct) : t.foreground).when(b.pct === 0, (el) => el.font_medium()).child(`${b.shortLabel} ${b.pct}%`))
-        .when(Boolean(reset), (el) => el.child(div().text_color(low ? tone(t, b.pct) : t.dim).child(`(${reset})`))));
+        .when(Boolean(reset), (el) => el.child(div().text_color(low ? tone(t, b.pct) : t.dim).child(`(${reset})`)))
+        .when(Boolean(est.short), (el) => el.child(div()
+          .text_color(est.fast ? (est.urgent ? t.ansi1 : t.blocked) : t.dim)
+          .child(est.short))));
     });
     return h_flex().gap(5).items_center()
       .child(div().size(6).rounded_full().flex_none().bg(tone(t, minPct)))
@@ -335,6 +375,7 @@ export default class QuotaBar extends View {
           .children(g.buckets.map((b) => {
             const c = tone(t, b.pct);
             const reset = formatRemaining(b.resetAt, now);
+            const est = bucketEstimate(b, now);
             return v_flex().gap(3)
               .child(h_flex().items_center().justify_between().text_size(11.5)
                 .child(div().text_color(t.muted).child(b.label))
@@ -342,7 +383,10 @@ export default class QuotaBar extends View {
                   .when(Boolean(reset), (el) => el.child(div().text_size(11).text_color(t.dim).child(`resets in ${reset}`)))
                   .child(div().font_semibold().text_color(c).child(`${b.pct}%`))))
               .child(h_flex().h(5).w_full().rounded_full().bg(t.hover).overflow_hidden()
-                .child(div().h_full().rounded_full().w(`${b.pct}%`).bg(c)));
+                .child(div().h_full().rounded_full().w(`${b.pct}%`).bg(c)))
+              .when(Boolean(est.detail), (el) => el.child(div().text_size(10.5)
+                .text_color(est.fast ? (est.urgent ? t.ansi1 : t.blocked) : t.dim)
+                .child(est.detail)));
           })))))
       .child(h_flex().items_center().justify_between().text_size(11).text_color(st.error ? t.ansi1 : t.dim)
         .child(div().truncate().child(st.error ? `Last error: ${st.error}` : "Source: agy usage --json · auto 5m"))

@@ -26,6 +26,7 @@ try {
   $TargetQuota = Join-Path $ModsDir "quota-bar"
   $TargetTabs = Join-Path $ModsDir "sheet-tabs-tree"
   $TargetNewMenu = Join-Path $ModsDir "new-menu-plus"
+  $TargetChanges = Join-Path $ModsDir "changes-plus"
 
   New-Item -ItemType Directory -Force -Path $LayoutsDir, $ModsDir | Out-Null
   Copy-Item -Force (Join-Path $SourceRoot "layouts\spaces-tree.json") $TargetLayout
@@ -60,7 +61,12 @@ try {
   }
   Copy-Item -Recurse -Force (Join-Path $SourceRoot "mods\new-menu-plus") $TargetNewMenu
 
-  Write-Host "Installed spaces-tree layout, sheet-side-tree, sheet-tabs-tree, new-menu-plus, my-menu, files-plus and quota-bar mods to $HerdrHome"
+  if (Test-Path $TargetChanges) {
+    Remove-Item -Recurse -Force $TargetChanges
+  }
+  Copy-Item -Recurse -Force (Join-Path $SourceRoot "mods\changes-plus") $TargetChanges
+
+  Write-Host "Installed spaces-tree layout, sheet-side-tree, sheet-tabs-tree, new-menu-plus, my-menu, files-plus, changes-plus and quota-bar mods to $HerdrHome"
 
   if (Get-Command herdr-app -ErrorAction SilentlyContinue) {
     herdr-app check $TargetMod
@@ -69,6 +75,7 @@ try {
     herdr-app check $TargetQuota
     herdr-app check $TargetTabs
     herdr-app check $TargetNewMenu
+    herdr-app check $TargetChanges
     herdr-app do layout.switch --name spaces-tree
     Write-Host "Switched Herdr layout to 'spaces-tree'."
   } else {

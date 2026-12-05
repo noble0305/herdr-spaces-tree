@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-labelledby="title desc">
+  <title id="title">Default Herdr Layout vs herdr-spaces-tree Layout</title>
+  <desc id="desc">Light theme before and after comparison showing how herdr-spaces-tree unifies Spaces and Agents into one tree with Handoff v2, Changes+, and live Quota Bar.</desc>
+  <defs>
+    <clipPath id="cmp-clip-l">
+      <rect x="0.5" y="0.5" width="1199" height="339" rx="14"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#cmp-clip-l)">
+    <rect width="1200" height="340" fill="#ffffff"/>
+
+    <!-- LEFT: BEFORE -->
+    <g transform="translate(28, 24)">
+      <rect x="0" y="0" width="530" height="292" rx="12" fill="#f8fafc" stroke="#d1d9e0" stroke-width="1"/>
+      <rect x="18" y="16" width="142" height="24" rx="12" fill="#e2e8f0"/>
+      <text x="30" y="32" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">BEFORE · DEFAULT</text>
+      <text x="172" y="32" fill="#64748b" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13">Split lists &amp; manual context switching</text>
+
+      <!-- Mockup before -->
+      <rect x="18" y="54" width="170" height="106" rx="8" fill="#ffffff" stroke="#d1d9e0"/>
+      <text x="30" y="75" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">SPACES</text>
+      <text x="30" y="97" fill="#1f2328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">• api-service</text>
+      <text x="30" y="117" fill="#1f2328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">• design-kit</text>
+      <text x="30" y="137" fill="#1f2328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">• web-app</text>
+
+      <rect x="18" y="170" width="170" height="104" rx="8" fill="#ffffff" stroke="#d1d9e0"/>
+      <text x="30" y="191" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">AGENTS (FLAT)</text>
+      <text x="30" y="213" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">? agy (which repo?)</text>
+      <text x="30" y="233" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">? claude (blocked?)</text>
+      <text x="30" y="253" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">? codex (idle clutter)</text>
+
+      <!-- Pain points list -->
+      <g transform="translate(206, 62)">
+        <text x="0" y="18" fill="#dc2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">✕ Disconnected hierarchy</text>
+        <text x="16" y="38" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Spaces &amp; Agents live in separate panels</text>
+
+        <text x="0" y="74" fill="#dc2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">✕ Copy-paste handoffs</text>
+        <text x="16" y="94" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Manual terminal copy between agents</text>
+
+        <text x="0" y="130" fill="#dc2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">✕ No Diff / File → Agent shortcut</text>
+        <text x="16" y="150" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Hard to review Git diffs or spot collisions</text>
+
+        <text x="0" y="186" fill="#dc2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">✕ Blind quota &amp; context usage</text>
+        <text x="16" y="206" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">No live 5h/weekly burn rate or CTX bar</text>
+      </g>
+    </g>
+
+    <!-- CENTER ARROW -->
+    <g transform="translate(570, 152)">
+      <circle cx="30" cy="18" r="22" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+      <text x="21" y="24" fill="#0969da" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="700">→</text>
+    </g>
+
+    <!-- RIGHT: AFTER -->
+    <g transform="translate(642, 24)">
+      <rect x="0" y="0" width="530" height="292" rx="12" fill="#f8fbff" stroke="#93c5fd" stroke-width="1.2"/>
+      <rect x="18" y="16" width="184" height="24" rx="12" fill="#eff6ff" stroke="#93c5fd"/>
+      <text x="30" y="32" fill="#0969da" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">AFTER · SPACES-TREE</text>
+      <text x="214" y="32" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13">Unified, keyboard-fast agent flow</text>
+
+      <!-- Mockup after -->
+      <rect x="18" y="54" width="186" height="220" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+      <rect x="26" y="64" width="170" height="20" rx="5" fill="#fffbeb" stroke="#fcd34d"/>
+      <text x="34" y="77.5" fill="#b45309" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">● Needs-You Queue ▸</text>
+
+      <rect x="26" y="94" width="3" height="16" rx="1.5" fill="#0284c7"/>
+      <text x="36" y="106" fill="#0f172a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">▾ api-service</text>
+      <text x="42" y="126" fill="#0969da" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">├─ agy (Needs you)</text>
+      <text x="42" y="144" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">├─ claude (Working)</text>
+      <text x="42" y="162" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">└─ sub-agent (Done)</text>
+
+      <rect x="26" y="176" width="3" height="16" rx="1.5" fill="#4f46e5"/>
+      <text x="36" y="188" fill="#0f172a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">▾ design-kit</text>
+      <text x="42" y="208" fill="#059669" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">└─ codex (Done)</text>
+
+      <rect x="26" y="224" width="170" height="20" rx="5" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="34" y="237.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">▸ Settled (3) · Auto-wake</text>
+
+      <rect x="26" y="249" width="170" height="18" rx="4" fill="#eff6ff"/>
+      <text x="34" y="261" fill="#0369a1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5">AGY 5h 82% · CTX 38%</text>
+
+      <!-- Gains list -->
+      <g transform="translate(220, 62)">
+        <text x="0" y="18" fill="#059669" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">✓ Space → Agent Tree + Settle</text>
+        <text x="16" y="38" fill="#334155" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Fold idle tabs; auto-wake on blocked/done</text>
+
+        <text x="0" y="74" fill="#059669" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">✓ Structured Handoff v2</text>
+        <text x="16" y="94" fill="#334155" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Snapshot or Deep .md → running/new tab</text>
+
+        <text x="0" y="130" fill="#059669" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">✓ Changes+ &amp; Files+ Actions</text>
+        <text x="16" y="150" fill="#334155" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Stage/Commit, Send diff/file, collision guard</text>
+
+        <text x="0" y="186" fill="#059669" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">✓ Live Quota, Pace &amp; CTX Bar</text>
+        <text x="16" y="206" fill="#334155" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12">5h/weekly burn-rate ETA + focused CTX %</text>
+      </g>
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="1199" height="339" rx="14" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+</svg>

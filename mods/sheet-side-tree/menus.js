@@ -337,6 +337,13 @@ export class SidebarMenu {
           close();
           run("terminal.pin", { terminal: address, pinned: !pinned });
         } });
+        if (tab) {
+          const isSettled = Boolean(spaces().find(s => s.id === spaceId)?.tabs?.find(tb => tb.id === tab)?.settled);
+          items.push({ label: isSettled ? "Unsettle" : "Settle (fold away)", icon: "archive", action: () => {
+            close();
+            run(isSettled ? "tab.unsettle" : "tab.settle", { id: tab });
+          } });
+        }
       }
     } else {
       items.push({ label: "Peek", icon: "terminal", action: () => { close(); run("terminal.peek", { terminal: address }); } });

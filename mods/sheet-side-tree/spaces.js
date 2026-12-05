@@ -211,6 +211,7 @@ export class SpaceList {
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     try { this.foldedSpaces = new Set(JSON.parse(localStorage.getItem("spacesTree.folded") ?? "[]")); } catch { this.foldedSpaces = new Set(); }
+    try { this.settledOpen = new Set(JSON.parse(localStorage.getItem("spacesTree.settledOpen") ?? "[]")); } catch { this.settledOpen = new Set(); }
     try {
       const savedOrder = JSON.parse(localStorage.getItem("spacesTree.agentOrder") ?? "{}");
       this.agentOrder = savedOrder && typeof savedOrder === "object" && !Array.isArray(savedOrder) ? savedOrder : {};
@@ -847,31 +848,39 @@ export class SpaceList {
       const fill = markFill(t, colors[r.w.id]);
       if (collapsed) return [this.compact(r, t, fill)];
       const allSpaceAgents = agentTree.bySpace.get(r.w.id) ?? [];
+      const allSpaceSettled = agentTree.settledBySpace.get(r.w.id) ?? [];
       const allSpaceShells = agentTree.shellsBySpace.get(r.w.id) ?? [];
       const allSpaceHistory = agentTree.historyBySpace.get(r.w.id) ?? [];
       const spaceHit = matchesTokens(`${r.w.name} ${r.g?.name ?? ""} ${r.g?.branch ?? ""}`, tokens);
       const visibleAgents = !filtering || spaceHit
         ? allSpaceAgents
         : allSpaceAgents.filter(a => matchesTokens(agentSearchText(a, r.w), tokens));
+      const visibleSettled = !filtering
+        ? allSpaceSettled
+        : (spaceHit ? allSpaceSettled : allSpaceSettled.filter(a => matchesTokens(agentSearchText(a, r.w), tokens)));
       const visibleShells = !filtering || spaceHit
         ? allSpaceShells
         : allSpaceShells.filter(sh => matchesTokens(shellSearchText(sh, r.w), tokens));
       const visibleHistory = !filtering || spaceHit
         ? allSpaceHistory
         : allSpaceHistory.filter(h => matchesTokens(historySearchText(h, r.w), tokens));
-      if (filtering && !spaceHit && !visibleAgents.length && !visibleShells.length && !visibleHistory.length) return [];
+      if (filtering && !spaceHit && !visibleAgents.length && !visibleSettled.length && !visibleShells.length && !visibleHistory.length) return [];
 
       const navKey = `space:${r.w.id}`;
       const spaceNavIdx = this.navTargets.push({ kind: "space", id: r.w.id, key: navKey }) - 1;
-      const hasFocusedAgent = visibleAgents.some(a =>
+      const hasFocusedAgent = [...visibleAgents, ...visibleSettled].some(a =>
         a.focused || (agentTree.helpers.get(a.address) ?? []).some(k => k.terminal.address === agentTree.shownAgent)
       ) || visibleShells.some(sh => sh.focused);
-      const allChildren = [...visibleAgents, ...visibleShells, ...visibleHistory];
+      const allChildren = [...visibleAgents, ...visibleSettled, ...visibleShells, ...visibleHistory];
       const spaceRow = this.row(r, t, fill, fromIndex, sp, allChildren, hasFocusedAgent, filtering, spaceNavIdx === navIndex);
       if (!allChildren.length || (!filtering && this.foldedSpaces.has(r.w.id))) return [spaceRow, div().h(4).flex_none()];
+      const settledShown = filtering || this.settledOpen.has(r.w.id);
+      const hasAfterAgents = visibleSettled.length > 0 || visibleShells.length > 0 || visibleHistory.length > 0;
+      const hasAfterSettled = visibleShells.length > 0 || visibleHistory.length > 0;
       return [
         spaceRow,
-        ...this.renderSpaceAgents(r, visibleAgents, agentTree, t, navIndex, visibleShells.length > 0 || visibleHistory.length > 0),
+        ...this.renderSpaceAgents(r, visibleAgents, agentTree, t, navIndex, hasAfterAgents),
+        ...this.renderSettledGroup(r, visibleSettled, settledShown, agentTree, t, navIndex, hasAfterSettled),
         ...this.renderSpaceShells(r, visibleShells, t, navIndex, visibleHistory.length > 0),
         ...this.renderHistoryAgents(r, visibleHistory, t, navIndex),
         div().h(14).flex_none(),
@@ -1180,10 +1189,15 @@ export class SpaceList {
     }
 
     const bySpace = new Map();
+    const settledBySpace = new Map();
     for (const a of list) {
       if (nested.has(a.address)) continue;
-      if (!bySpace.has(a.space)) bySpace.set(a.space, []);
-      bySpace.get(a.space).push(a);
+      const tabSettled = Boolean(tabs.get(a.tab)?.settled);
+      const kids = helpers.get(a.address) ?? [];
+      const needsAttention = a.focused || a.status === "blocked" || a.status === "done" || kids.some(k => k.status === "blocked" || k.status === "done");
+      const targetMap = tabSettled && !needsAttention ? settledBySpace : bySpace;
+      if (!targetMap.has(a.space)) targetMap.set(a.space, []);
+      targetMap.get(a.space).push(a);
     }
     const historyBySpace = new Map();
     for (const s of sp) {
@@ -1209,6 +1223,11 @@ export class SpaceList {
     for (const [spaceId, arr] of bySpace) {
       const sorted = sortSpaceAgents(arr, this.agentOrder[spaceId]);
       bySpace.set(spaceId, sorted);
+      orderedAll.push(...sorted);
+    }
+    for (const [spaceId, arr] of settledBySpace) {
+      const sorted = sortSpaceAgents(arr, this.agentOrder[spaceId]);
+      settledBySpace.set(spaceId, sorted);
       orderedAll.push(...sorted);
     }
     setAgentOrder(orderedAll.map(a => a.address));
@@ -1243,7 +1262,7 @@ export class SpaceList {
       }
     }
     this.blockedQueue = blockedQueue;
-    return { bySpace, shellsBySpace, historyBySpace, pinnedAgents, paneMeta, helpers, labels, snippets, listed, shownAgent: focused()?.agent };
+    return { bySpace, settledBySpace, shellsBySpace, historyBySpace, pinnedAgents, paneMeta, helpers, labels, snippets, listed, shownAgent: focused()?.agent };
   }
 
   renderPinnedAgent(a, w, { paneMeta, labels }, t, navIndex) {
@@ -1447,6 +1466,36 @@ export class SpaceList {
       });
       return [agentRow, ...agentPreview, ...subRows];
     });
+  }
+
+  renderSettledGroup(r, settledAgents, open, agentTree, t, navIndex = -1, hasTrailing = false) {
+    if (!settledAgents.length) return [];
+    const baseIndent = r.tree ? 30 : 14;
+    const head = h_flex()
+      .relative()
+      .id(`space-settled-head-${r.w.id}`)
+      .h(26)
+      .mt(2)
+      .pl(baseIndent)
+      .pr(8)
+      .gap(6)
+      .rounded(6)
+      .flex_none()
+      .items_center()
+      .cursor_pointer()
+      .text_size(11.5)
+      .text_color(t.dim)
+      .hover(s => s.bg(t.hover).text_color(t.muted))
+      .on_click((_e, cx) => {
+        open ? this.settledOpen.delete(r.w.id) : this.settledOpen.add(r.w.id);
+        this.save("spacesTree.settledOpen", [...this.settledOpen]);
+        cx.notify();
+      })
+      .child(treeConnector(t, !open && !hasTrailing, false, 26))
+      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
+      .child(div().flex_1().truncate().child(`Settled (${settledAgents.length})`));
+    if (!open) return [head];
+    return [head, ...this.renderSpaceAgents(r, settledAgents, agentTree, t, navIndex, hasTrailing)];
   }
 
   renderSpaceShells(r, spaceShells, t, navIndex = -1, hasFollowing = false) {

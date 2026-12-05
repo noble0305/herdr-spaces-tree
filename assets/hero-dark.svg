@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">herdr-spaces-tree — Multi-Agent Workspace Layout for Herdr</title>
+  <desc id="desc">Dark theme hero banner showing Space to Agent tree, Handoff v2, Changes+ diff review, and Antigravity quota bar.</desc>
+  <defs>
+    <linearGradient id="h-bg-d" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1018"/>
+      <stop offset="55%" stop-color="#0f1724"/>
+      <stop offset="100%" stop-color="#121c2d"/>
+    </linearGradient>
+    <radialGradient id="h-glow-1" cx="76%" cy="35%" r="48%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#2563eb" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0b1018" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="h-glow-2" cx="20%" cy="85%" r="36%">
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0b1018" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="h-bar-d" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <pattern id="h-dots-d" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1" fill="#334155" fill-opacity="0.55"/>
+    </pattern>
+    <clipPath id="h-clip-d">
+      <rect x="0.5" y="0.5" width="1199" height="319" rx="14"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#h-clip-d)">
+    <rect width="1200" height="320" fill="url(#h-bg-d)"/>
+    <rect width="1200" height="320" fill="url(#h-dots-d)"/>
+    <rect width="1200" height="320" fill="url(#h-glow-1)"/>
+    <rect width="1200" height="320" fill="url(#h-glow-2)"/>
+    <rect x="0" y="0" width="1200" height="3" fill="url(#h-bar-d)"/>
+
+    <!-- Left Copy -->
+    <g transform="translate(52, 46)">
+      <rect x="0" y="0" width="296" height="26" rx="13" fill="#161f2e" stroke="#30363d" stroke-width="1"/>
+      <circle cx="15" cy="13" r="4" fill="#38bdf8"/>
+      <text x="28" y="17" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">HERDR CUSTOM LAYOUT · 7 MODS</text>
+
+      <text x="0" y="84" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="42" font-weight="700" letter-spacing="-0.03em">herdr-spaces-tree</text>
+      <text x="0" y="122" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17.5" font-weight="500">Turn Herdr into a Multi-Agent Command Center.</text>
+      <text x="0" y="149" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">Space→Agent tree · Handoff v2 · Changes+ Diff Review · Quota &amp; Ctx Bar</text>
+
+      <!-- Pills -->
+      <g transform="translate(0, 178)">
+        <rect x="0" y="0" width="160" height="30" rx="7" fill="#0ea5e9" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1"/>
+        <text x="14" y="19.5" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">⚡ 1-Line Install</text>
+
+        <rect x="172" y="0" width="168" height="30" rx="7" fill="#161f2e" stroke="#334155" stroke-width="1"/>
+        <text x="186" y="19.5" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">↩ Instant Rollback</text>
+
+        <rect x="352" y="0" width="168" height="30" rx="7" fill="#161f2e" stroke="#334155" stroke-width="1"/>
+        <text x="366" y="19.5" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">macOS · Win · Linux</text>
+      </g>
+    </g>
+
+    <!-- Right Mini Herdr UI Window Preview -->
+    <g transform="translate(656, 30)">
+      <rect x="0" y="0" width="500" height="260" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.2"/>
+      <!-- Window topbar -->
+      <rect x="0" y="0" width="500" height="30" rx="12" fill="#161b22"/>
+      <rect x="0" y="18" width="500" height="12" fill="#161b22"/>
+      <line x1="0" y1="30" x2="500" y2="30" stroke="#21262d" stroke-width="1"/>
+      <circle cx="16" cy="15" r="4" fill="#f87171" fill-opacity="0.8"/>
+      <circle cx="30" cy="15" r="4" fill="#fbbf24" fill-opacity="0.8"/>
+      <circle cx="44" cy="15" r="4" fill="#34d399" fill-opacity="0.8"/>
+      <text x="172" y="19" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">herdr · spaces-tree</text>
+      <rect x="392" y="7" width="98" height="16" rx="4" fill="#0ea5e9" fill-opacity="0.18" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text x="401" y="18.5" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">+ Auto-approve</text>
+
+      <!-- Left Sidebar: Space -> Agent Tree -->
+      <rect x="1" y="31" width="166" height="202" fill="#0f141c"/>
+      <line x1="167" y1="31" x2="167" y2="233" stroke="#21262d" stroke-width="1"/>
+
+      <!-- Needs-You banner -->
+      <rect x="8" y="38" width="150" height="20" rx="5" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-opacity="0.45"/>
+      <text x="16" y="51.5" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">● 1 Needs you ▸ Jump</text>
+
+      <!-- Space 1 -->
+      <rect x="8" y="66" width="3" height="18" rx="1.5" fill="#38bdf8"/>
+      <text x="18" y="79" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="600">▾ api-service</text>
+      <!-- Tree lines -->
+      <path d="M 22 86 L 22 132 M 22 98 L 30 98 M 22 118 L 30 118 M 22 132 L 30 132" stroke="#334155" stroke-width="1" fill="none"/>
+      <rect x="30" y="88" width="128" height="20" rx="5" fill="#1e293b"/>
+      <circle cx="40" cy="98" r="3" fill="#fbbf24"/>
+      <text x="48" y="101.5" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">agy · Needs you</text>
+      <circle cx="40" cy="118" r="3" fill="#38bdf8"/>
+      <text x="48" y="121.5" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">claude · Working</text>
+      <circle cx="40" cy="132" r="3" fill="#34d399"/>
+      <text x="48" y="135.5" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">sub-agent · Done</text>
+
+      <!-- Space 2 -->
+      <rect x="8" y="148" width="3" height="16" rx="1.5" fill="#818cf8"/>
+      <text x="18" y="160" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="600">▾ design-kit</text>
+      <path d="M 22 168 L 22 182 L 30 182" stroke="#334155" stroke-width="1" fill="none"/>
+      <circle cx="40" cy="182" r="3" fill="#34d399"/>
+      <text x="48" y="185.5" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">codex · Done</text>
+
+      <!-- Settled drawer -->
+      <rect x="8" y="202" width="150" height="22" rx="5" fill="#161b22" stroke="#21262d"/>
+      <text x="15" y="216" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.8">▸ Settled (3) · Auto-wake</text>
+
+      <!-- Center Terminal + Handoff overlay pill -->
+      <rect x="174" y="38" width="182" height="188" rx="7" fill="#0b0f17" stroke="#21262d"/>
+      <text x="184" y="56" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">$ agy "refactor auth"</text>
+      <text x="184" y="74" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">✓ Updated 3 files</text>
+      <text x="184" y="90" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">✓ Tests passed (18/18)</text>
+      <!-- Handoff v2 mini card -->
+      <rect x="184" y="110" width="162" height="104" rx="7" fill="#161b22" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text x="194" y="128" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">Hand off ▸</text>
+      <text x="194" y="147" fill="#7dd3fc" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5">• Quick snapshot (150 lines)</text>
+      <text x="194" y="165" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5">• Deep summary (.md)</text>
+      <line x1="194" y1="176" x2="336" y2="176" stroke="#21262d"/>
+      <text x="194" y="193" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5">→ Running agent / New tab</text>
+      <text x="194" y="206" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5">Auto-queue when busy</text>
+
+      <!-- Right Panel: Changes+ -->
+      <rect x="364" y="38" width="128" height="188" rx="7" fill="#0f141c" stroke="#21262d"/>
+      <text x="374" y="55" fill="#f1f5f9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">Changes+</text>
+      <text x="438" y="55" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">Files+</text>
+      <line x1="364" y1="63" x2="492" y2="63" stroke="#21262d"/>
+      <text x="374" y="81" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">+ M auth.ts</text>
+      <text x="374" y="99" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">+ M token.ts</text>
+      <text x="374" y="117" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">− A test.ts</text>
+      <rect x="372" y="132" width="112" height="22" rx="5" fill="#2563eb" fill-opacity="0.22" stroke="#3b82f6" stroke-opacity="0.5"/>
+      <text x="380" y="146.5" fill="#93c5fd" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5">Send diff to agent</text>
+      <rect x="372" y="162" width="112" height="22" rx="5" fill="#161b22" stroke="#30363d"/>
+      <text x="386" y="176.5" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5">Stage · Commit</text>
+      <rect x="372" y="192" width="112" height="24" rx="5" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-opacity="0.35"/>
+      <text x="379" y="207.5" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8">⚠ Worktree guard</text>
+
+      <!-- Bottom Quota Bar -->
+      <rect x="1" y="233" width="498" height="26" rx="0" fill="#111827"/>
+      <line x1="1" y1="233" x2="499" y2="233" stroke="#21262d" stroke-width="1"/>
+      <text x="12" y="250" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">AGY 5h 82% · 2h14m</text>
+      <text x="150" y="250" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">| Week 64% · Pace OK</text>
+      <text x="374" y="250" fill="#a5b4fc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">CTX 38% (76k)</text>
+    </g>
+  </g>
+
+  <rect x="0.5" y="0.5" width="1199" height="319" rx="14" fill="none" stroke="#30363d" stroke-width="1"/>
+</svg>

@@ -152,7 +152,9 @@ export default class Tabs extends View {
   render(cx) {
     const t = theme();
     const space = spaces().find(p => p.active);
-    const shown = space?.tabs ?? [];
+    const allTabs = space?.tabs ?? [];
+    const shown = allTabs.filter(c => !c.settled || c.active || c.status === "blocked" || c.status === "done");
+    const settledTabs = allTabs.filter(c => c.settled && !c.active && c.status !== "blocked" && c.status !== "done");
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     const allPanes = panes();
@@ -268,8 +270,16 @@ export default class Tabs extends View {
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
           .children(shown.map(item)))
         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))
-      .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 544 }))))
+      .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center().gap(6)
+        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 544 })))
+        .when(settledTabs.length > 0, el => el.child(h_flex().id("tab-settled-chip").h(22).px(7).gap(4).flex_none().items_center().rounded(6)
+          .bg(t.raised).border_1().border_color(t.border).text_size(11).text_color(t.dim).cursor_pointer()
+          .hover(s => s.bg(t.hover).text_color(t.foreground))
+          .tooltip("点击还原一个已收起的 Settled 会话")
+          .on_mouse_down("left", stop)
+          .on_click(() => run("tab.unsettle", { id: settledTabs[0].id }))
+          .child(svg("mods/workspace-chrome/archive.svg").size(11))
+          .child(`Settled ${settledTabs.length}`))))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
