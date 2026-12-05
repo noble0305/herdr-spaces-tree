@@ -83,6 +83,14 @@ async function scanLocalProjects() {
       for d in "$root"/*; do
         [ -d "$d" ] || continue
         check "$d"
+        if [ ! -e "$d/.git" ]; then
+          dn=\${d##*/}
+          case "$dn" in .*|node_modules|Library|Applications|Movies|Music|Pictures|Public|Downloads) continue ;; esac
+          for sub in "$d"/*; do
+            [ -d "$sub" ] || continue
+            [ -e "$sub/.git" ] && check "$sub"
+          done
+        fi
       done
     done
     for d in "$h"/*; do

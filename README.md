@@ -59,7 +59,7 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
   - **Deep Summary**: Has the source agent write structured Markdown to `/tmp/herdr-handoffs/` (retaining the latest 20).
 - **Flexible Delivery & Smart Queueing**: Deliver to an existing running agent (`hc send`) or spin up an auto-named new tab (`tab.new`). If the source agent is mid-turn, handoff queues automatically with a cancellable progress banner.
 - **Shared `Auto-Approve` Default**: Opening `New Terminal` or launching installed agents from a Space or top `+` menu respects a unified `spacesTree.autoApprove` preference shared across Handoff and `files-plus` (`Send to agent`).
-- **Quick Model Switcher (`sheet-pane-plus` + `model-switcher`)**: Every agent pane header displays a live model pill (or press `"cmd-shift-m": "mod.open:model-switcher"` in `keys.json`) with top-4 recents (`1`–`4` quick pick), searchable model lists (`agy models`, `pi --list-models`, Claude presets, Codex `/model`), and automatic queuing while the agent is mid-turn.
+- **Quick Model Switcher (`sheet-pane-plus` + `model-switcher`)**: Every agent pane header displays a live model pill with shortcut badge (bound to `"cmd-alt-m": "mod.open:model-switcher"` in `keys.json`), top-4 recents (`1`–`4` quick pick), searchable model lists (`agy models`, `pi --list-models`, Claude presets, Codex `/model`), and automatic queuing while the agent is mid-turn.
 
 ### 3. Right Panel Power-Ups (`Changes+` & `Files+`)
 - **`changes-plus` (Git Review → Agent Loop)**:

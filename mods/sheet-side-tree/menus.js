@@ -92,7 +92,7 @@ export class SidebarMenu {
     }
     this.focus.focus();
     this.scroll = ScrollHandle.new();
-    this.subview = null;
+    this.subview = options.subview ?? null;
     this.parentAt = 0;
     this.subAt = 0;
     this.handoffMode = options.handoffMode ?? getSavedMode();

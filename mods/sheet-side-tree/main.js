@@ -18,9 +18,10 @@ export default class SheetSide extends View {
       this.spaces = new SpaceList(cx, persist);
       this.scroll = ScrollHandle.new();
       this.filterQuery = "";
+      this.statusFilter = null;
       this.navIndex = -1;
       this.filterFocused = false;
-      this.filterInput = InputState.new({ placeholder: "Filter spaces & agents…" });
+      this.filterInput = InputState.new({ placeholder: "Filter spaces, agents, or status…" });
       this.filterInput.on("change", (_e, cx) => {
         this.filterQuery = this.filterInput.value();
         this.navIndex = this.filterQuery ? 0 : -1;
@@ -62,7 +63,7 @@ export default class SheetSide extends View {
       toggleSidebar);
     const hasLights = mac && !window()?.fullscreen;
     if (narrow) {
-      // The bottom expand button stays clear of the native title bar at any zoom.
+      // On macOS without a titlebar, leave room for traffic lights in top() and place expand button below in spaceList().
       const rail = h_flex().size_full().justify_center();
       return hasLights && window()?.titlebar === "none" ? rail : rail.pt(11).items_center().child(toggle);
     }
@@ -112,24 +113,68 @@ export default class SheetSide extends View {
     if (this.spaces.activeAt >= 0) this.scroll.scroll_to_item(this.spaces.activeAt);
   }
 
-  cancelSpaceDrag(cx) {
+  cancelSpaceDrag(cx, commitAgent = false) {
     let dirty = false;
     if (this.spaces.pressed !== null) {
       this.spaces.pressed = this.spaces.over = null;
+      this.spaces.spaceDragStart = null;
+      this.spaces.spaceDragging = false;
       dirty = true;
     }
     if (this.spaces.dragAgent !== null) {
-      this.spaces.dragAgent = this.spaces.overAgent = null;
-      dirty = true;
+      if (commitAgent && this.spaces.finishAgentDrag()) dirty = true;
+      else {
+        this.spaces.dragAgent = this.spaces.overAgent = null;
+        this.spaces.overAgentPos = null;
+        this.spaces.agentDragStart = null;
+        this.spaces.agentDragging = false;
+        dirty = true;
+      }
     }
     if (dirty) cx.notify();
   }
 
   clearFilter(cx) {
     this.filterQuery = "";
+    this.statusFilter = null;
     this.navIndex = -1;
     this.filterInput.set_value("");
     cx.notify();
+  }
+
+  statusFilterBar(t) {
+    const c = this.spaces?.statusCounts ?? { blocked: 0, working: 0, done: 0 };
+    if (!this.statusFilter && c.blocked === 0 && c.working === 0 && c.done === 0) return null;
+    const pills = [
+      { key: null, label: "All", count: null, color: t.foreground, bg: t.selected },
+      ...(c.blocked > 0 || this.statusFilter === "blocked"
+        ? [{ key: "blocked", label: "Needs you", count: c.blocked, color: t.blocked, bg: t.blocked + "22" }] : []),
+      ...(c.working > 0 || this.statusFilter === "working"
+        ? [{ key: "working", label: "Working", count: c.working, color: t.working, bg: t.working + "22" }] : []),
+      ...(c.done > 0 || this.statusFilter === "done"
+        ? [{ key: "done", label: "Done", count: c.done, color: t.done, bg: t.done + "22" }] : []),
+    ];
+    return h_flex().id("spaces-status-pills").mx(8).mb(6).gap(4).flex_none().items_center().flex_wrap()
+      .children(pills.map((p) => {
+        const active = this.statusFilter === p.key;
+        const text = p.count !== null ? `${p.label} ${p.count}` : p.label;
+        return h_flex()
+          .id(`status-pill-${p.key ?? "all"}`)
+          .h(21)
+          .px(7)
+          .rounded_full()
+          .items_center()
+          .cursor_pointer()
+          .text_size(11)
+          .when(active, el => el.font_medium().bg(p.bg).text_color(p.color).border_1().border_color(p.color + "55"))
+          .when(!active, el => el.bg(t.hover).text_color(t.muted).hover(s => s.bg(t.selected).text_color(t.foreground)))
+          .on_click((_e, cx) => {
+            this.statusFilter = p.key === null ? null : (this.statusFilter === p.key ? null : p.key);
+            this.navIndex = this.filterQuery || this.statusFilter ? 0 : -1;
+            cx.notify();
+          })
+          .child(text);
+      }));
   }
 
   handoffBanners(t, narrow) {
@@ -171,7 +216,8 @@ export default class SheetSide extends View {
   spaceList(t, narrow, mac, width) {
     const searchRow = mac && !narrow && !window()?.fullscreen;
     const allSpaces = spaces();
-    const spaceRows = this.spaces.rows(t, narrow, allSpaces, narrow ? "" : this.filterQuery, narrow ? -1 : this.navIndex);
+    const spaceRows = this.spaces.rows(t, narrow, allSpaces, narrow ? "" : this.filterQuery, narrow ? -1 : this.navIndex, narrow ? null : this.statusFilter);
+    const statusBar = narrow ? null : this.statusFilterBar(t);
     const active = allSpaces.find(s => s.active)?.id;
     if (active !== this.revealed || this.spaces.activeAt !== this.revealedAt || this.narrow !== narrow) {
       this.revealed = active;
@@ -181,7 +227,7 @@ export default class SheetSide extends View {
     }
     return v_flex().size_full().min_h(0).text_size(13.5)
       .on_window_mouse_move((e, cx) => {
-        if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
+        if (e.pressed_button !== "left") this.cancelSpaceDrag(cx, true);
       })
       .on_key_down((e, cx) => {
         if ((e.modifiers?.control || e.modifiers?.platform) && e.key === "f") {
@@ -189,22 +235,38 @@ export default class SheetSide extends View {
           cx.stop_propagation();
           return;
         }
-        if (!this.filterFocused && !this.filterQuery) return;
+        const hasActiveFilter = this.filterFocused || Boolean(this.filterQuery) || Boolean(this.statusFilter) || this.navIndex >= 0;
+        if (!hasActiveFilter) return;
         const count = this.spaces.navTargets.length;
-        if (e.key === "escape") {
+        if (e.key === "escape" && (this.filterFocused || this.filterQuery || this.statusFilter || this.navIndex >= 0)) {
           this.clearFilter(cx);
           cx.stop_propagation();
         } else if (e.key === "down" && count > 0) {
           this.navIndex = this.navIndex < 0 ? 0 : (this.navIndex + 1) % count;
+          const rowIdx = this.spaces.navTargets[this.navIndex]?.rowIdx;
+          if (typeof rowIdx === "number" && rowIdx >= 0) this.scroll.scroll_to_item(rowIdx);
           cx.stop_propagation();
           cx.notify();
         } else if (e.key === "up" && count > 0) {
           this.navIndex = this.navIndex <= 0 ? count - 1 : this.navIndex - 1;
+          const rowIdx = this.spaces.navTargets[this.navIndex]?.rowIdx;
+          if (typeof rowIdx === "number" && rowIdx >= 0) this.scroll.scroll_to_item(rowIdx);
           cx.stop_propagation();
           cx.notify();
+        } else if (!this.filterQuery && (e.key === "left" || e.key === "right") && this.navIndex >= 0) {
+          const target = this.spaces.navTargets[this.navIndex];
+          if (target?.kind === "space") {
+            this.spaces.setSpaceFolded(target.id, e.key === "left");
+            cx.stop_propagation();
+            cx.notify();
+          }
         }
       })
       .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
+      .when(narrow && mac && window()?.titlebar === "none" && !window()?.fullscreen, el => el.child(
+        h_flex().h(28).flex_none().items_center().justify_center().mt(2)
+          .child(this.button(t, "sheet-rail-expand", "chevron-right", "Expand sidebar", toggleSidebar)),
+      ))
       .child(this.heading(t, narrow ? "" : "Spaces").mt(1).mx(narrow ? 0 : 8)
         .when(narrow, el => el.justify_center().px(0))
         .child(this.button(t, "sheet-new-space", "plus", "New space", () => openOverlay({
@@ -215,19 +277,23 @@ export default class SheetSide extends View {
           props: { menu: "new-space", machine: spaces().find(s => s.active)?.machine ?? null },
         }))))
       .when(!narrow, el => el.child(
-        h_flex().id("spaces-tree-filter").h(30).mx(10).mb(8).px(4).gap(6).flex_none().items_center()
-          .border_b(1).border_color(this.filterFocused ? t.accent : t.border)
-          .child(div().flex_1().min_w(0).child(Input.new(this.filterInput).h(26).w_full().text_size(13).text_color(t.foreground)))
-          .when(!this.filterQuery, hint => hint.child(
-            div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.dim).flex_none().child("Ctrl F"),
+        h_flex().id("spaces-tree-filter").h(30).mx(8).mb(statusBar ? 5 : 7).px(8).gap(6).flex_none().items_center()
+          .rounded(7).bg(t.hover).border_1().border_color(this.filterFocused ? t.accent : t.border)
+          .tooltip(`Quick filter by space, agent, or status (blocked / working / done) · ${mac ? "⌘F" : "Ctrl+F"} to focus, ↑↓ & Enter to jump, ←→ to fold space, Esc to clear`)
+          .child(icon("search", 13).text_color(this.filterFocused || this.filterQuery || this.statusFilter ? t.accent : t.dim))
+          .child(div().flex_1().min_w(0).child(Input.new(this.filterInput).h(24).w_full().text_size(12.5).text_color(t.foreground)))
+          .when(!this.filterQuery && !this.statusFilter, hint => hint.child(
+            div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.dim).flex_none().child(mac ? "⌘F" : "Ctrl F"),
           ))
-          .when(Boolean(this.filterQuery), clr => clr.child(
-            div().id("spaces-tree-filter-clear").px(5).py(1).rounded(4).text_size(12).text_color(t.dim).cursor_pointer()
-              .hover(s => s.bg(t.hover).text_color(t.foreground))
+          .when(Boolean(this.filterQuery) || Boolean(this.statusFilter), clr => clr
+            .child(div().flex_none().text_size(10.5).text_color(t.dim).child(`${this.spaces.navTargets.length}`))
+            .child(div().id("spaces-tree-filter-clear").px(4).py(1).rounded(4).text_size(12).text_color(t.dim).cursor_pointer()
+              .hover(s => s.bg(t.selected).text_color(t.foreground))
+              .tooltip("Clear filter (Esc)")
               .on_click((_e, cx) => this.clearFilter(cx))
-              .child("×"),
-          )),
+              .child("×"))),
       ))
+      .when(Boolean(statusBar), el => el.child(statusBar))
       .when(Boolean(this.spaces.notice) && !narrow, el => el.child(
         div().mx(8).mb(4).px(8).py(4).rounded(6).flex_none().bg(t.selected).text_size(11).text_color(t.foreground).truncate().child(this.spaces.notice),
       ))
@@ -240,7 +306,7 @@ export default class SheetSide extends View {
           this.revealSpace();
           cx.notify();
         })
-        .on_mouse_up("left", (_e, cx) => this.cancelSpaceDrag(cx))
+        .on_mouse_up("left", (_e, cx) => this.cancelSpaceDrag(cx, true))
         .children(spaceRows));
   }
 

@@ -3,7 +3,21 @@
 // with top-4 pinned recents (1-4 quick pick), live filtering, and auto-queue while working.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, checking, closeOverlay, exec, focused, hc, notify, panes, props, readTextFile, setShared, shared, theme } from "herdr";
+import { agents, checking, closeOverlay, exec, focused, hc, keys, notify, panes, props, readTextFile, setShared, shared, theme, window } from "herdr";
+
+function switcherShortcutLabel() {
+  const raw = keys().find(k => k.action === "mod.open:model-switcher")?.keys;
+  if (!raw) return "";
+  const stroke = raw.split(/\s+/)[0];
+  const mac = window()?.platform === "macos";
+  const parts = stroke.split("-");
+  const key = (parts.pop() || "").toUpperCase();
+  const mods = new Set(parts);
+  if (mac) {
+    return `${mods.has("ctrl") ? "⌃" : ""}${mods.has("alt") ? "⌥" : ""}${mods.has("shift") ? "⇧" : ""}${mods.has("cmd") ? "⌘" : ""}${key}`;
+  }
+  return [...["ctrl", "alt", "shift", "cmd"].filter(m => mods.has(m)).map(m => m[0].toUpperCase() + m.slice(1)), key].join("+");
+}
 
 const CACHE_KEY = "modelSwitcher.models.v1";
 const RECENT_KEY = "modelSwitcher.recent.v1";
@@ -255,6 +269,7 @@ export default class ModelSwitcher extends View {
     const paneTitle = this.pane?.name || this.pane?.program?.name || this.agent?.program?.name || "Agent";
     const status = this.agent?.status ?? this.pane?.status ?? "idle";
     const canRefresh = this.tool === "antigravity" || this.tool === "pi";
+    const shortcut = switcherShortcutLabel();
 
     const rowEl = (item, idx) => {
       const active = idx === this.at;
@@ -298,6 +313,7 @@ export default class ModelSwitcher extends View {
             .on_click((_e, cx) => { if (!this.loading) { this.loadModels(true, cx); cx.notify(); } })
             .child(svg("mods/workspace-chrome/spinner.svg").size(11).when(this.loading, s => s.spin(900)))
             .child(this.loading ? "同步中" : "刷新")))
+          .when(Boolean(shortcut), el => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.dim).child(shortcut)))
           .child(div().text_size(10.5).text_color(t.dim).child("Esc"))))
       .when(status === "working", el => el.child(h_flex().px(8).py(4).gap(6).items_center().rounded(6).bg(t.working + "1a")
         .child(div().size(6).rounded_full().flex_none().bg(t.working))

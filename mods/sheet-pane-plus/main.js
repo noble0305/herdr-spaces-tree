@@ -1,12 +1,26 @@
 // sheet-pane-plus: shipped `sheet-pane` header + live Model switcher pill and working-turn queue.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, hc, home, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, theme } from "herdr";
+import { checking, hc, home, keys, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, theme, window } from "herdr";
 
 const QUEUE_KEY = "modelSwitcher.queue";
 const LAST_KEY = "modelSwitcher.last";
 const CTX_DIR = "/tmp/herdr-agy-ctx";
 const QUEUE_LOCK = (globalThis[Symbol.for("herdr.modelQueueLock.v1")] ??= new Set());
+
+function formatSwitcherKey() {
+  const raw = keys().find(k => k.action === "mod.open:model-switcher")?.keys;
+  if (!raw) return "";
+  const stroke = raw.split(/\s+/)[0];
+  const mac = window()?.platform === "macos";
+  const parts = stroke.split("-");
+  const key = (parts.pop() || "").toUpperCase();
+  const mods = new Set(parts);
+  if (mac) {
+    return `${mods.has("ctrl") ? "⌃" : ""}${mods.has("alt") ? "⌥" : ""}${mods.has("shift") ? "⇧" : ""}${mods.has("cmd") ? "⌘" : ""}${key}`;
+  }
+  return [...["ctrl", "alt", "shift", "cmd"].filter(m => mods.has(m)).map(m => m[0].toUpperCase() + m.slice(1)), key].join("+");
+}
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -121,9 +135,10 @@ export default class SheetPanePlus extends View {
     const queued = shared(QUEUE_KEY)?.[p.pane];
     const last = shared(LAST_KEY)?.[p.terminal];
     const label = queued ? `→ ${queued.label}` : (this.ctxModel || last || "Model");
+    const shortcut = formatSwitcherKey();
     const tip = queued
       ? `Queued switch to ${queued.label} after turn (click to cancel)`
-      : `Switch model (${label}) · Cmd+Shift+M`;
+      : `Switch model (${label})${shortcut ? ` · ${shortcut}` : ""}`;
 
     return h_flex()
       .id(`ph-model-${p.pane}`)
@@ -161,6 +176,9 @@ export default class SheetPanePlus extends View {
         });
       })
       .child(div().max_w(165).truncate().child(label))
+      .when(!queued && Boolean(shortcut), el => el.child(
+        div().px(4).rounded(3).bg(t.background + "80").text_size(9.5).text_color(t.dim).flex_none().child(shortcut),
+      ))
       .when(!queued, el => el.child(svg("mods/workspace-chrome/chevron-down.svg").size(10).flex_none().text_color(t.dim)));
   }
 

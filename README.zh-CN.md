@@ -59,7 +59,7 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
   - **Deep Summary**：让源 Agent 将结构化交接文档写入 `/tmp/herdr-handoffs/`（自动保留最近 20 份）。
 - **灵活投递与忙时自动排队**：可选择投递给正在运行的目标 Agent（`hc send`），或自动新建带命名标签的会话（`tab.new`）。若源 Agent 仍在执行当前轮次，Handoff 会自动排队并显示可取消的进度条。
 - **全局共享 `Auto-Approve` 默认开关**：从 Space 右键或顶部 `+` 菜单打开 `New Terminal` / 启动已安装的 Agent 时，统一读取 `spacesTree.autoApprove`（与 Handoff、`files-plus` 的 `Send to agent` 共用）。
-- **快捷模型切换（`sheet-pane-plus` + `model-switcher`）**：每个 Agent 窗格顶部都会显示实时模型胶囊（或在 `keys.json` 绑定 `"cmd-shift-m": "mod.open:model-switcher"`），支持最近 4 个常用模型（`1`–`4` 快捷键直选）、可搜索模型列表（`agy models`、`pi --list-models`、Claude 预设、Codex `/model`），并在 Agent 生成中途自动排队切换。
+- **快捷模型切换（`sheet-pane-plus` + `model-switcher`）**：每个 Agent 窗格顶部都会显示实时模型胶囊及快捷键角标（在 `keys.json` 绑定 `"cmd-alt-m": "mod.open:model-switcher"`），支持最近 4 个常用模型（`1`–`4` 快捷键直选）、可搜索模型列表（`agy models`、`pi --list-models`、Claude 预设、Codex `/model`），并在 Agent 生成中途自动排队切换。
 
 ### 3. 右侧面板增强（`Changes+` 与 `Files+`）
 - **`changes-plus`（Git 审查 → Agent 闭环）**：

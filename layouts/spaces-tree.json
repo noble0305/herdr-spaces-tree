@@ -235,11 +235,11 @@
                          "id":  "sidebar",
                          "type":  "column",
                          "size":  {
-                                      "px":  268
+                                      "px":  294
                                   },
                          "min":  44,
-                         "max":  480,
-                         "resizable":  false,
+                         "max":  420,
+                         "resizable":  true,
                          "children":  [
                                           {
                                               "id":  "sidebar-top",
