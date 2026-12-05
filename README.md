@@ -4,7 +4,9 @@
   <img alt="herdr-spaces-tree — Turn Herdr into a Multi-Agent Command Center" src="./assets/hero-light.svg" width="100%" />
 </picture>
 
-<br />
+<p align="center">
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
 Running 5–10 coding agents in parallel inside **Herdr** breaks down when `Spaces` and `Agents` live in disconnected panels.  
 **`herdr-spaces-tree`** upgrades Herdr with a unified **Space → Agent tree**, **Handoff v2**, **Git Diff → Agent review**, **Files+ right-click actions**, and a live **Antigravity quota & context bar** — installed in one command with zero core modifications and instant rollback.
