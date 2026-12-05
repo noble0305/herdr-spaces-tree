@@ -364,7 +364,7 @@
                                                                                                                      "lone":  true,
                                                                                                                      "header":  {
                                                                                                                                     "content":  {
-                                                                                                                                                    "mod":  "sheet-pane"
+                                                                                                                                                    "mod":  "sheet-pane-plus"
                                                                                                                                                 },
                                                                                                                                     "program_background":  true,
                                                                                                                                     "height":  32

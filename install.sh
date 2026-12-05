@@ -36,8 +36,12 @@ rm -rf "$HERDR_HOME/mods/new-menu-plus"
 cp -R "$SCRIPT_DIR/mods/new-menu-plus" "$HERDR_HOME/mods/new-menu-plus"
 rm -rf "$HERDR_HOME/mods/changes-plus"
 cp -R "$SCRIPT_DIR/mods/changes-plus" "$HERDR_HOME/mods/changes-plus"
+rm -rf "$HERDR_HOME/mods/sheet-pane-plus"
+cp -R "$SCRIPT_DIR/mods/sheet-pane-plus" "$HERDR_HOME/mods/sheet-pane-plus"
+rm -rf "$HERDR_HOME/mods/model-switcher"
+cp -R "$SCRIPT_DIR/mods/model-switcher" "$HERDR_HOME/mods/model-switcher"
 
-echo "Installed spaces-tree layout, sheet-side-tree, sheet-tabs-tree, new-menu-plus, my-menu, files-plus, changes-plus and quota-bar mods to $HERDR_HOME"
+echo "Installed spaces-tree layout, sheet-side-tree, sheet-tabs-tree, sheet-pane-plus, model-switcher, new-menu-plus, my-menu, files-plus, changes-plus and quota-bar mods to $HERDR_HOME"
 
 if command -v herdr-app >/dev/null 2>&1; then
   herdr-app check "$HERDR_HOME/mods/sheet-side-tree"
@@ -47,6 +51,8 @@ if command -v herdr-app >/dev/null 2>&1; then
   herdr-app check "$HERDR_HOME/mods/sheet-tabs-tree"
   herdr-app check "$HERDR_HOME/mods/new-menu-plus"
   herdr-app check "$HERDR_HOME/mods/changes-plus"
+  herdr-app check "$HERDR_HOME/mods/sheet-pane-plus"
+  herdr-app check "$HERDR_HOME/mods/model-switcher"
   herdr-app do layout.switch --name spaces-tree
   echo "Switched Herdr layout to 'spaces-tree'."
 else

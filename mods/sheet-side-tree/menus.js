@@ -453,10 +453,10 @@ export class SidebarMenu {
         .child(targetIcon(item, t))
         .child(div().flex_1().min_w(0).truncate().child(item.label))
         .when(item.kind === "running" && !item.sameSpace && Boolean(item.spaceName), el =>
-          div().max_w(52).truncate().text_size(10.5).text_color(t.dim).child(item.spaceName))
-        .when(Boolean(st), el => h_flex().gap(4).items_center().flex_none()
+          el.child(div().max_w(52).truncate().text_size(10.5).text_color(t.dim).child(item.spaceName)))
+        .when(Boolean(st), el => el.child(h_flex().gap(4).items_center().flex_none()
           .child(div().size(6).rounded_full().bg(st.color))
-          .child(div().text_size(10.5).text_color(st.color).child(st.text)));
+          .child(div().text_size(10.5).text_color(st.color).child(st.text))));
     };
 
     const customIdx = all.length;
@@ -556,9 +556,9 @@ export class SidebarMenu {
         .on_click((_e, cx) => { this.selectedTargetKey = item.key; cx.notify(); })
         .child(targetIcon(item, t))
         .child(div().flex_1().min_w(0).truncate().child(item.label))
-        .when(Boolean(st), el => h_flex().gap(4).items_center().flex_none()
+        .when(Boolean(st), el => el.child(h_flex().gap(4).items_center().flex_none()
           .child(div().size(6).rounded_full().bg(st.color))
-          .child(div().text_size(10.5).text_color(st.color).child(st.text)))
+          .child(div().text_size(10.5).text_color(st.color).child(st.text))))
         .when(picked, el => el.child(icon("check", 13).text_color(t.accent)));
     };
 

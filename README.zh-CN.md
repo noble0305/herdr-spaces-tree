@@ -15,7 +15,7 @@
 
 ## 一行命令安装（直接复制到你的 Herdr）
 
-安装脚本会将 1 套 Layout 与 7 个 Mod 干净部署到 `~/.config/herdr-app/`，逐一执行 `herdr-app check` 校验，并自动切换为 `spaces-tree` 布局。
+安装脚本会将 1 套 Layout 与 9 个 Mod 干净部署到 `~/.config/herdr-app/`，逐一执行 `herdr-app check` 校验，并自动切换为 `spaces-tree` 布局。
 
 **macOS / Linux**
 ```bash
@@ -59,6 +59,7 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
   - **Deep Summary**：让源 Agent 将结构化交接文档写入 `/tmp/herdr-handoffs/`（自动保留最近 20 份）。
 - **灵活投递与忙时自动排队**：可选择投递给正在运行的目标 Agent（`hc send`），或自动新建带命名标签的会话（`tab.new`）。若源 Agent 仍在执行当前轮次，Handoff 会自动排队并显示可取消的进度条。
 - **全局共享 `Auto-Approve` 默认开关**：从 Space 右键或顶部 `+` 菜单打开 `New Terminal` / 启动已安装的 Agent 时，统一读取 `spacesTree.autoApprove`（与 Handoff、`files-plus` 的 `Send to agent` 共用）。
+- **快捷模型切换（`sheet-pane-plus` + `model-switcher`）**：每个 Agent 窗格顶部都会显示实时模型胶囊（或在 `keys.json` 绑定 `"cmd-shift-m": "mod.open:model-switcher"`），支持最近 4 个常用模型（`1`–`4` 快捷键直选）、可搜索模型列表（`agy models`、`pi --list-models`、Claude 预设、Codex `/model`），并在 Agent 生成中途自动排队切换。
 
 ### 3. 右侧面板增强（`Changes+` 与 `Files+`）
 - **`changes-plus`（Git 审查 → Agent 闭环）**：
@@ -88,7 +89,7 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
 
 ---
 
-## 模块架构（1 套 Layout + 7 个独立 Mod）
+## 模块架构（1 套 Layout + 9 个独立 Mod）
 
 工作台每个区域均已模块化拆分，方便按需查看、Fork 或单独微调：
 
@@ -97,6 +98,8 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
 | [`layouts/spaces-tree.json`](./layouts/spaces-tree.json) | 根布局 | 编排侧边栏、标签栏、分屏面板、右侧堆叠面板、底栏及 `Settings > Look` 选项 |
 | [`mods/sheet-side-tree`](./mods/sheet-side-tree) | 左侧边栏 | Space→Agent 树、Needs-You 队列、Settle 折叠、`new-space.js` 启动器与 `handoff.js` v2 |
 | [`mods/sheet-tabs-tree`](./mods/sheet-tabs-tree) | 顶部标签栏 | 与 Settled 抽屉及 Auto-approve 启动状态同步的标签栏 |
+| [`mods/sheet-pane-plus`](./mods/sheet-pane-plus) | 窗格顶栏 | 实时模型胶囊显示及生成中途切模型自动排队处理 |
+| [`mods/model-switcher`](./mods/model-switcher) | 顶部命令弹窗 | 可搜索模型选择器（`1`–`4` 最近使用、`agy models`、`pi --list-models`、Claude、Codex） |
 | [`mods/new-menu-plus`](./mods/new-menu-plus) | 顶部 `+` 菜单 | 终端与各已安装 Agent 快速启动器（记忆 Auto-approve 偏好） |
 | [`mods/my-menu`](./mods/my-menu) | 终端 / 窗格右键 | 复制粘贴、分屏、缩放、右键事件透传与子 Agent 收回父会话 |
 | [`mods/files-plus`](./mods/files-plus) | 右侧 Files 面板 | 完整文件右键菜单，含 `Send to agent` 及浏览器 / VS Code / Finder 联动 |

@@ -15,7 +15,7 @@ Running 5–10 coding agents in parallel inside **Herdr** breaks down when `Spac
 
 ## One-Line Install (Copy & Paste into Your Herdr)
 
-Installs 1 layout + 7 mods cleanly under `~/.config/herdr-app/`, runs `herdr-app check` on every mod, and switches your layout to `spaces-tree` automatically.
+Installs 1 layout + 9 mods cleanly under `~/.config/herdr-app/`, runs `herdr-app check` on every mod, and switches your layout to `spaces-tree` automatically.
 
 **macOS / Linux**
 ```bash
@@ -59,6 +59,7 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
   - **Deep Summary**: Has the source agent write structured Markdown to `/tmp/herdr-handoffs/` (retaining the latest 20).
 - **Flexible Delivery & Smart Queueing**: Deliver to an existing running agent (`hc send`) or spin up an auto-named new tab (`tab.new`). If the source agent is mid-turn, handoff queues automatically with a cancellable progress banner.
 - **Shared `Auto-Approve` Default**: Opening `New Terminal` or launching installed agents from a Space or top `+` menu respects a unified `spacesTree.autoApprove` preference shared across Handoff and `files-plus` (`Send to agent`).
+- **Quick Model Switcher (`sheet-pane-plus` + `model-switcher`)**: Every agent pane header displays a live model pill (or press `"cmd-shift-m": "mod.open:model-switcher"` in `keys.json`) with top-4 recents (`1`–`4` quick pick), searchable model lists (`agy models`, `pi --list-models`, Claude presets, Codex `/model`), and automatic queuing while the agent is mid-turn.
 
 ### 3. Right Panel Power-Ups (`Changes+` & `Files+`)
 - **`changes-plus` (Git Review → Agent Loop)**:
@@ -88,7 +89,7 @@ Customize behavior directly inside Herdr without editing JSON:
 
 ---
 
-## Architecture (1 Layout + 7 Modular Mods)
+## Architecture (1 Layout + 9 Modular Mods)
 
 Every region of the workspace is an independent mod so you can inspect, fork, or tweak individual pieces:
 
@@ -97,6 +98,8 @@ Every region of the workspace is an independent mod so you can inspect, fork, or
 | [`layouts/spaces-tree.json`](./layouts/spaces-tree.json) | Root Layout | Assembles sidebar, tabs, split panes, right panel stack, bottom bar & `Settings > Look` options |
 | [`mods/sheet-side-tree`](./mods/sheet-side-tree) | Left Sidebar | Space→Agent tree, Needs-You queue, Settle folding, `new-space.js` launcher & `handoff.js` v2 |
 | [`mods/sheet-tabs-tree`](./mods/sheet-tabs-tree) | Top Tab Bar | Tab strip synced with Settled drawer & Auto-approve launches |
+| [`mods/sheet-pane-plus`](./mods/sheet-pane-plus) | Pane Header | Live model pill & mid-turn model switch queue processor |
+| [`mods/model-switcher`](./mods/model-switcher) | Top Command Popup | Searchable model picker (`1`–`4` recents, `agy models`, `pi --list-models`, Claude, Codex) |
 | [`mods/new-menu-plus`](./mods/new-menu-plus) | Top `+` Menu | Quick launcher for Terminal & installed agents with persisted Auto-approve |
 | [`mods/my-menu`](./mods/my-menu) | Terminal / Pane Menu | Context menu for copy/paste, split, zoom, right-click passthrough & parking sub-agents |
 | [`mods/files-plus`](./mods/files-plus) | Right Panel (Files) | Full file/folder context menu including `Send to agent` & browser/VS Code/Finder triggers |
