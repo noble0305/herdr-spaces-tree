@@ -370,6 +370,7 @@ export class SpaceList {
     this.seenDone = new Set();
     this.hoveredSpace = null;
     this.hoveredAgent = null;
+    this.armedRemove = null;
     this.statusCounts = { blocked: 0, working: 0, done: 0 };
     this.navTargets = [];
     this.notice = null;
@@ -928,7 +929,113 @@ export class SpaceList {
     run("tab.new", argv ? { space: w.id, argv } : { space: w.id });
   }
 
-  quickActions(t, { id, space, address, pane, tab, title, program = "", pinned = false, hasPane = true, isSub = false, isSettled = false, canSettle = true }) {
+  isRemoveArmed(key) {
+    return Boolean(key && this.armedRemove && this.armedRemove.key === key && Date.now() - this.armedRemove.at < 3000);
+  }
+
+  armRemove(key, cx) {
+    if (!key) return;
+    const at = Date.now();
+    this.armedRemove = { key, at };
+    cx?.notify();
+    if (!checking() && cx?.timer) {
+      cx.timer.after(2600, c => {
+        if (this.armedRemove?.key === key && this.armedRemove?.at === at) {
+          this.armedRemove = null;
+          c?.notify();
+        }
+      });
+    }
+  }
+
+  closeAndRemoveSession({ spaceId, address, pane, tab }, cx) {
+    this.armedRemove = null;
+    this.purgeAgent({ space: spaceId, address, pane, tab }, cx);
+    if (pane) run("pane.close", { pane });
+    else if (address) run("terminal.kill", { terminal: address });
+  }
+
+  quickRemoveButton(t, { id, key, spaceId, address = null, pane = null, tab = null, isSub = false, isHistory = false, entryId = null }) {
+    const size = isSub ? 17 : 18;
+    const stop = (_e, cx) => cx.stop_propagation();
+    if (isHistory) {
+      return h_flex()
+        .id(`quick-remove-${id}`)
+        .size(size)
+        .rounded(4)
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .text_color(t.dim)
+        .cursor_pointer()
+        .hover(s => s.bg(t.blocked + "22").text_color(t.blocked))
+        .tooltip("从历史记录移除")
+        .on_mouse_down("left", stop)
+        .on_mouse_up("left", stop)
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.removeHistory(spaceId, entryId, cx);
+        })
+        .child(svg("mods/workspace-chrome/x.svg").size(11).flex_none());
+    }
+
+    const armed = this.isRemoveArmed(key);
+    if (armed) {
+      return h_flex()
+        .id(`quick-remove-confirm-${id}`)
+        .h(size)
+        .px(5)
+        .gap(3)
+        .rounded(4)
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .bg(t.blocked + "28")
+        .border_1()
+        .border_color(t.blocked + "66")
+        .text_size(10)
+        .font_semibold()
+        .text_color(t.blocked)
+        .cursor_pointer()
+        .loop("opacity", { from: 0.72, to: 1, period: 900, easing: "ease-in-out" })
+        .hover(s => s.bg(t.blocked + "40"))
+        .tooltip("再次点击确认关闭并移除此会话")
+        .on_mouse_down("left", stop)
+        .on_mouse_up("left", stop)
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.closeAndRemoveSession({ spaceId, address, pane, tab }, cx);
+        })
+        .child(svg("mods/workspace-chrome/x.svg").size(9.5).flex_none())
+        .child("移除");
+    }
+
+    return h_flex()
+      .id(`quick-remove-${id}`)
+      .size(size)
+      .rounded(4)
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .text_color(t.dim)
+      .cursor_pointer()
+      .hover(s => s.bg(t.blocked + "22").text_color(t.blocked))
+      .tooltip("关闭并移除会话（连击确认，⌥+点击直接移除）")
+      .on_mouse_down("left", stop)
+      .on_mouse_up("left", stop)
+      .on_click((e, cx) => {
+        cx.stop_propagation();
+        if (e?.modifiers?.alt) {
+          this.closeAndRemoveSession({ spaceId, address, pane, tab }, cx);
+          return;
+        }
+        this.armRemove(key, cx);
+      })
+      .child(svg("mods/workspace-chrome/x.svg").size(isSub ? 10 : 11).flex_none());
+  }
+
+  quickActions(t, { id, key = id, space, address, pane, tab, title, program = "", pinned = false, hasPane = true, isSub = false, isSettled = false, canSettle = true, canHandoff = true }) {
+    const armed = this.isRemoveArmed(key);
     const openHandoff = () => this.agentMenu(space, {
       address,
       pane,
@@ -941,7 +1048,7 @@ export class SpaceList {
       subview: "handoff",
     });
     return h_flex().flex_none().gap(2).items_center()
-      .child(
+      .when(!armed && canHandoff, box => box.child(
         h_flex()
           .id(`quick-handoff-${id}`)
           .size(isSub ? 17 : 18)
@@ -956,8 +1063,8 @@ export class SpaceList {
           .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); openHandoff(); })
           .child(svg("mods/workspace-chrome/panel-right.svg").size(isSub ? 11 : 12).flex_none()),
-      )
-      .when(!isSub && canSettle && Boolean(tab), box => box.child(
+      ))
+      .when(!armed && !isSub && canSettle && Boolean(tab), box => box.child(
         h_flex()
           .id(`quick-settle-${id}`)
           .size(18)
@@ -975,7 +1082,16 @@ export class SpaceList {
             run(isSettled ? "tab.unsettle" : "tab.settle", { id: tab });
           })
           .child(svg("mods/workspace-chrome/archive.svg").size(12).flex_none()),
-      ));
+      ))
+      .child(this.quickRemoveButton(t, {
+        id,
+        key,
+        spaceId: space?.id ?? null,
+        address,
+        pane: hasPane ? pane : null,
+        tab,
+        isSub,
+      }));
   }
 
   menu(w) {
@@ -1654,7 +1770,7 @@ export class SpaceList {
     const tip = [w?.name, meta?.cwd, meta?.branch, dur].filter(Boolean).join(" · ");
     const active = a.focused || a.status === "blocked" || a.status === "working";
     const pinHoverKey = `pin:${a.address}`;
-    const pinHover = this.hoveredAgent === pinHoverKey && !this.agentDragging;
+    const pinHover = (this.hoveredAgent === pinHoverKey && !this.agentDragging) || this.isRemoveArmed(pinHoverKey);
     const isSettled = Boolean(w?.tabs?.find(tb => tb.id === a.tab)?.settled);
     return h_flex()
       .id(`pinned-ag-${a.address}`)
@@ -1687,6 +1803,7 @@ export class SpaceList {
       .when(!pinHover && Boolean(dur), el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(dur)))
       .when(pinHover && Boolean(w), el => el.child(this.quickActions(t, {
         id: `pin-${a.address}`,
+        key: pinHoverKey,
         space: w,
         address: a.address,
         pane: a.pane,
@@ -1716,7 +1833,7 @@ export class SpaceList {
       const navIdx = this.navTargets.push({ kind: "agent", pane: a.pane, address: a.address, hasPane: true, key: `ag:${a.address}`, localRowIdx: localRow }) - 1;
       localRow += 1;
       const navOn = navIdx === navIndex;
-      const agHover = this.hoveredAgent === a.address && !this.agentDragging;
+      const agHover = (this.hoveredAgent === a.address || this.isRemoveArmed(a.address)) && !this.agentDragging;
       const sameSpaceDrag = this.dragAgent?.space === r.w.id && this.dragAgent.list?.some(x => x.address === a.address);
       const dragging = this.agentDragging && sameSpaceDrag && this.dragAgent.address === a.address;
       const dropHere = this.agentDragging && sameSpaceDrag && this.overAgent === a.address && this.dragAgent.address !== a.address;
@@ -1872,7 +1989,7 @@ export class SpaceList {
         const subNavIdx = this.navTargets.push({ kind: "agent", pane: k.pane ?? null, address: k.address, hasPane, key: `sub:${k.address}`, localRowIdx: localRow }) - 1;
         localRow += 1;
         const subNavOn = subNavIdx === navIndex;
-        const subHover = this.hoveredAgent === k.address && !this.agentDragging;
+        const subHover = (this.hoveredAgent === k.address || this.isRemoveArmed(k.address)) && !this.agentDragging;
         const openSub = () => {
           if (status === "done") this.seenDone.add(`${k.address}:${k.seq ?? ""}`);
           run(hasPane ? "pane.focus" : "terminal.peek", { terminal: k.address });
@@ -1898,35 +2015,19 @@ export class SpaceList {
           .child(treeConnector(t, subLast, subWorking, 26))
           .when(Boolean(subPic), el => el.child(subPic))
           .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(activeSub || subWorking || subUnreadDone ? t.foreground : t.muted).child(subTitle))
-          .when(subHover, el => el.child(
-            h_flex()
-              .id(`sub-quick-handoff-${k.address}`)
-              .size(17)
-              .rounded(4)
-              .items_center()
-              .justify_center()
-              .text_color(t.dim)
-              .cursor_pointer()
-              .hover(s => s.bg(t.selected).text_color(t.accent))
-              .tooltip("Hand off to another agent")
-              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-              .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
-              .on_click((_e, cx) => {
-                cx.stop_propagation();
-                this.agentMenu(r.w, {
-                  address: k.address,
-                  pane: k.pane ?? null,
-                  tab: k.tab ?? null,
-                  title: subTitle,
-                  program: k.program?.name || "",
-                  pinned: false,
-                  hasPane,
-                  isSub: true,
-                  subview: "handoff",
-                });
-              })
-              .child(svg("mods/workspace-chrome/panel-right.svg").size(11).flex_none()),
-          ))
+          .when(subHover, el => el.child(this.quickActions(t, {
+            id: `sub-${k.address}`,
+            key: k.address,
+            space: r.w,
+            address: k.address,
+            pane: k.pane ?? null,
+            tab: k.tab ?? null,
+            title: subTitle,
+            program: k.program?.name || "",
+            hasPane,
+            isSub: true,
+            canSettle: false,
+          })))
           .child(agentStatusMark(t, status, subUnreadDone));
 
         const subNode = (subSnippet
@@ -2054,7 +2155,7 @@ export class SpaceList {
       const resumeArgv = !live && snap ? buildResumeArgv({ programKey: snap.app, run: snap.run }, isAutoApproveEnabled()) : null;
       const resumeCmd = !live && snap ? (Array.isArray(resumeArgv) && resumeArgv.length ? resumeArgv.join(" ") : snap.cmd) : null;
       const hoverKey = `sh:${sh.terminal || sh.pane}`;
-      const shHover = live && this.hoveredAgent === hoverKey && !this.agentDragging;
+      const shHover = (this.hoveredAgent === hoverKey || this.isRemoveArmed(hoverKey)) && !this.agentDragging;
       const tip = live
         ? [r.w.name, sh.liveProgram?.name, sh.cwd, sh.branch, dur].filter(Boolean).join(" · ")
         : (snap
@@ -2079,7 +2180,6 @@ export class SpaceList {
         .when(!sh.focused && navOn, el => el.bg(t.hover).border_1().border_color(t.accent))
         .when(!sh.focused && !navOn, el => el.hover(s => live ? s.bg(t.hover) : s.bg(t.hover).opacity(0.95)))
         .on_hover((over, cx) => {
-          if (!live) return;
           const next = over ? hoverKey : (this.hoveredAgent === hoverKey ? null : this.hoveredAgent);
           if (next !== this.hoveredAgent) {
             this.hoveredAgent = next;
@@ -2123,6 +2223,7 @@ export class SpaceList {
         .when(!shHover && Boolean(dur), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(dur)))
         .when(shHover, el => el.child(this.quickActions(t, {
           id: `sh-${sh.pane}`,
+          key: hoverKey,
           space: r.w,
           address: sh.terminal,
           pane: sh.pane,
@@ -2130,6 +2231,7 @@ export class SpaceList {
           title: label,
           program: sh.liveProgram?.name || "",
           isSettled: Boolean(sh.tabSettled),
+          canHandoff: live,
         })))
         .when(live, el => el.child(agentStatusMark(t, "idle")))
         .when(Boolean(resumeCmd), el => el.child(
@@ -2171,6 +2273,8 @@ export class SpaceList {
           : image(entry.programIcon).size(14).flex_none())
         : svg("mods/workspace-chrome/terminal.svg").size(14).flex_none().text_color(t.dim);
       const argv = buildResumeArgv(entry, isAutoApproveEnabled());
+      const histHoverKey = `hist:${entry.id}`;
+      const histHover = this.hoveredAgent === histHoverKey;
       const tip = `[History] ${entry.title} (${entry.programName || "Agent"})${entry.cwd ? ` · ${entry.cwd}` : ""}${argv ? ` — click to resume: ${argv.join(" ")}` : ""}`;
 
       return h_flex()
@@ -2189,6 +2293,13 @@ export class SpaceList {
         .tooltip(tip)
         .when(navOn, el => el.bg(t.hover).border_1().border_color(t.accent))
         .when(!navOn, el => el.hover(s => s.bg(t.hover).opacity(0.95)))
+        .on_hover((over, cx) => {
+          const next = over ? histHoverKey : (this.hoveredAgent === histHoverKey ? null : this.hoveredAgent);
+          if (next !== this.hoveredAgent) {
+            this.hoveredAgent = next;
+            cx.notify();
+          }
+        })
         .on_click((_e, cx) => this.resumeHistory(r.w, entry, cx))
         .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
@@ -2197,7 +2308,13 @@ export class SpaceList {
         .child(treeConnector(t, last, false, 30))
         .child(pic)
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(entry.title || entry.programName || "Agent"))
-        .when(Boolean(dur), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(dur)))
+        .when(!histHover && Boolean(dur), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(dur)))
+        .when(histHover, el => el.child(this.quickRemoveButton(t, {
+          id: `hist-${idx}-${entry.id}`,
+          spaceId: r.w.id,
+          isHistory: true,
+          entryId: entry.id,
+        })))
         .child(div().flex_none().text_size(11).text_color(t.dim).child("↻"));
     });
   }
