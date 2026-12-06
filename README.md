@@ -68,6 +68,9 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
   - **Multi-Agent Worktree Collision Warnings**: Alerts you when multiple active agents touch the same folder.
 - **`files-plus` (Full Right-Click File Actions)**:
   - Right-click any file, folder, or empty area to `Open in browser` (HTML), `Reveal in Finder`, `Open in VS Code`, `Open terminal here`, `New file / folder`, `Rename`, `Copy path / relative path / name`, **`Send to agent`** (opens a new agent tab seeded with that path), or `Move to Trash` with confirmation.
+- **Obsidian Vault Knowledge Base (`herdsidian` + Workbench Launcher `tools-menu`)**:
+  - Toggle the Obsidian Vault sidebar via **Workbench Toolbox** (`工作台工具箱`) or `⌥⌘O` (`layout.toggle:herdsidian`), and open the `⌘K` palette (`mod.open:herdsidian`) to jump across notes, linked space context (`⌘L` / `@paths`), local 1–2 hop link graphs, and `Send to agent` (`⌘↵`).
+  - Also integrates `Snipaste` instant screenshot capture (macOS), `ops-panel`, `skillshare`, `quick-terminal`, `berth`, `prompt-editor`, and `reopen-tab` inside the toolbox.
 
 ### 4. Bottom Status Strip: Antigravity Quota, Burn Pace & Context Window
 - **5h & Weekly Quota + Burn-Rate ETA (`quota-bar`)**: Polls `agy usage --json` every 5 minutes while active (cached in `localStorage`), displaying remaining 5-hour and weekly quotas, reset countdowns, burn-rate pace, and depletion ETA warnings. Click for a detailed progress-bar popover; right-click to refresh; toggle cleanly in `Settings > Look`.
@@ -104,6 +107,7 @@ Every region of the workspace is an independent mod so you can inspect, fork, or
 | [`mods/my-menu`](./mods/my-menu) | Terminal / Pane Menu | Context menu for copy/paste, split, zoom, right-click passthrough & parking sub-agents |
 | [`mods/files-plus`](./mods/files-plus) | Right Panel (Files) | Full file/folder context menu including `Send to agent` & browser/VS Code/Finder triggers |
 | [`mods/changes-plus`](./mods/changes-plus) | Right Panel (Changes) | Per-file stage/unstage, commit, `Send diff to agent…`, discard guard & worktree collision warnings |
+| [`mods/herdsidian`](./mods/herdsidian) | Right Vault Sidebar & `⌘K` | Obsidian Vault browser/editor, local link graph, `[[wikilinks]]`, space context & `Send to agent` (`@path`) |
 | [`mods/quota-bar`](./mods/quota-bar) | Bottom Strip | Antigravity 5h/weekly quota, burn-rate pace ETA & live context-window bridge (`agy-ctx-bridge.py`) |
 
 ---

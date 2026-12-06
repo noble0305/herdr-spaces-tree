@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Tools Launcher",
+  "palette": [
+    {
+      "title": "Tools Launcher (工具箱 & 快捷键)",
+      "command": "mod.open",
+      "args": { "name": "tools-menu" },
+      "words": "tools launcher shortcuts snipaste 快捷键 工具箱 截图"
+    }
+  ]
+}

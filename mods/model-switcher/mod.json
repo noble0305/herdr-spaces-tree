@@ -1,1 +1,13 @@
-{ "place": "none", "title": "Switch Model", "overlay": { "kind": "popup", "at": "top", "offset": 48, "width": 440, "height": 470 } }
+{
+  "place": "none",
+  "title": "Switch Model",
+  "overlay": { "kind": "popup", "at": "top", "offset": 48, "width": 440, "height": 470 },
+  "palette": [
+    {
+      "title": "Switch Model (切换模型)",
+      "command": "mod.open",
+      "args": { "name": "model-switcher" },
+      "words": "model switcher claude codex gemini 模型 切换"
+    }
+  ]
+}

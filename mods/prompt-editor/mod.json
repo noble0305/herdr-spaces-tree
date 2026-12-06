@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Prompt Editor",
+  "overlay": { "kind": "dialog", "width": 0.68, "height": 420, "modal": true },
+  "palette": [
+    {
+      "title": "Prompt Editor (多行 Prompt 编辑器)",
+      "command": "mod.open",
+      "args": { "name": "prompt-editor" },
+      "words": "prompt editor draft 提示词 编辑器 草稿"
+    }
+  ]
+}

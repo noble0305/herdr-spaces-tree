@@ -4,6 +4,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, closeOverlay, exec, hc, knownAgents, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, spaces, theme, window, writeTextFile } from "herdr";
 
 const REFRESH_KEY = "changes-plus.refresh";
+const NOTES_KEY = "changes-plus.notes";
 const AUTO_APPROVE_KEY = "spacesTree.autoApprove";
 const KNOWN_AGENTS = "new-menu.agents";
 const AUTO_FLAGS = {
@@ -73,7 +74,13 @@ export class ChangesOverlay {
     if (this.mode === "send") {
       this.comment = "";
       this.commentFocused = true;
-      this.input = InputState.new({ value: "", placeholder: "可选：输入审查意见或修改要求，按 Enter 发送…" });
+      const rk = options.repoKey ?? (options.file?.root ? `${options.file.on || "local"}::${options.file.root}` : "");
+      this.repoKey = rk;
+      const storedNotes = rk ? shared(NOTES_KEY)?.[rk] : null;
+      this.notes = Array.isArray(options.notes) && options.notes.length ? options.notes : (Array.isArray(storedNotes) ? storedNotes : []);
+      this.includeNotes = this.notes.length > 0;
+      this.clearNotesAfter = true;
+      this.input = InputState.new({ value: "", placeholder: this.notes.length ? "可选：补充整体要求，按 Enter 连同批注发送…" : "可选：输入审查意见或修改要求，按 Enter 发送…" });
       this.input.on("change", (_e, cx) => { this.comment = this.input.value(); cx.notify(); });
       this.input.on("submit", (_e, cx) => this.sendDiff(cx));
       this.input.on("focus", (_e, cx) => { this.commentFocused = true; cx.notify(); });
@@ -197,18 +204,37 @@ export class ChangesOverlay {
     if (!target || !f || this.busy) return;
     this.busy = true;
     const note = (this.comment ?? "").trim();
+    const activeNotes = this.includeNotes ? (this.notes ?? []) : [];
+    const fmtLine = (n) => n.startLine ? (n.endLine && n.endLine !== n.startLine ? `L${n.startLine}–L${n.endLine}` : `L${n.startLine}`) : "Diff";
     cx.spawn(async () => {
       try {
-        const diff = (await loadFileDiff(f)).trim();
-        let prompt = `[Changes review on ${f.path} in ${f.root}]\n`;
-        if (note) prompt += `用户要求：${note}\n`;
-        if (diff.length > 2200 && !f.on) {
-          const patchPath = `/tmp/herdr-handoffs/diff-${Date.now()}.patch`;
-          await exec("sh", ["-c", 'mkdir -p /tmp/herdr-handoffs', "diff-dir"]).catch(() => {});
-          await writeTextFile(patchPath, diff, null);
-          prompt += `改动较多，已完整写入补丁文件，请先读取：${patchPath}`;
-        } else if (diff) {
+        const diff = f.path ? (await loadFileDiff(f)).trim() : "";
+        let prompt = activeNotes.length
+          ? `[Code Review (${activeNotes.length} inline notes) in ${f.root}]\n`
+          : `[Changes review on ${f.path} in ${f.root}]\n`;
+        if (note) prompt += `整体要求：${note}\n`;
+        if (activeNotes.length) {
+          prompt += "\n请逐条处理以下行内批注：\n";
+          activeNotes.forEach((n, idx) => {
+            prompt += `\n${idx + 1}. \`${n.path}\` (${fmtLine(n)}): ${n.comment}\n`;
+            if (n.snippet) prompt += `\`\`\`diff\n${n.snippet}\n\`\`\`\n`;
+          });
+        }
+        if (diff && (!activeNotes.length || !activeNotes.every(n => n.path === f.path))) {
+          prompt += `\n[Focused diff: ${f.path}]\n\`\`\`diff\n${diff.slice(0, 1800)}\n\`\`\``;
+        } else if (diff && !activeNotes.length) {
           prompt += `\n\`\`\`diff\n${diff.slice(0, 2400)}\n\`\`\``;
+        }
+        if ((prompt.length > 2200 || diff.length > 2200) && !f.on) {
+          const patchPath = `/tmp/herdr-handoffs/review-${Date.now()}.md`;
+          await exec("sh", ["-c", 'mkdir -p /tmp/herdr-handoffs', "diff-dir"]).catch(() => {});
+          const fullDoc = activeNotes.length
+            ? `${prompt}\n\n---\nFull diff of ${f.path || "focused file"}:\n\`\`\`diff\n${diff}\n\`\`\``
+            : `${prompt}\n\`\`\`diff\n${diff}\n\`\`\``;
+          await writeTextFile(patchPath, fullDoc, null);
+          prompt = activeNotes.length
+            ? `[Code Review (${activeNotes.length} inline notes) in ${f.root}]${note ? ` 要求：${note}` : ""}\n请读取并按其中的逐行批注修改：${patchPath}`
+            : `[Changes review on ${f.path} in ${f.root}]${note ? ` 要求：${note}` : ""}\n改动较多，已写入完整补丁：${patchPath}`;
         }
         if (target.kind === "running") {
           const r = await hc(["send", target.address, prompt]);
@@ -216,15 +242,22 @@ export class ChangesOverlay {
           if (target.pane) run("pane.focus", { pane: target.pane });
         } else {
           const space = spaces().find(s => s.active);
+          const tabLabel = activeNotes.length ? `Review (${activeNotes.length})` : `Review: ${f.path.split("/").pop()}`;
           run("tab.new", {
             ...(space ? { space: space.id } : {}),
             folder: f.root,
-            name: `Review: ${f.path.split("/").pop()}`,
+            name: tabLabel,
             argv: withAutoApprove(target.run, target.agentKey),
             task: prompt,
             focus: true,
           });
         }
+        if (activeNotes.length && this.clearNotesAfter && this.repoKey) {
+          const next = { ...(shared(NOTES_KEY) ?? {}) };
+          delete next[this.repoKey];
+          setShared(NOTES_KEY, next);
+        }
+        notify({ title: activeNotes.length ? `Sent ${activeNotes.length} review notes` : "Sent diff to agent", body: target.label, level: "success", timeout: 1800 });
         this.close();
       } catch (e) {
         this.err = String(e).slice(0, 140);
@@ -282,9 +315,25 @@ export class ChangesOverlay {
       .on_key_down((e, cx) => { if (e.key === "escape") { this.close(); cx.stop_propagation(); } })
       .size_full().min_h(0).p(18).gap(10).bg(t.popover).text_color(t.foreground)
       .child(h_flex().items_center().gap(8)
-        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(`Send diff: ${f.path.split("/").pop()}`))
+        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(this.notes?.length ? `Send ${this.notes.length} review notes` : `Send diff: ${f.path.split("/").pop()}`))
         .child(div().text_size(11).text_color(t.dim).child("Esc")))
-      .child(div().text_size(11).text_color(t.dim).truncate().child(f.path))
+      .child(div().text_size(11).text_color(t.dim).truncate().child(f.path || f.root))
+      .when(Boolean(this.notes?.length), el => el.child(h_flex().gap(10).items_center().px(8).py(5).rounded(7).bg(t.background).border_1().border_color(t.border).text_size(11.5)
+        .child(h_flex().id("cs-inc-notes").gap(5).items_center().cursor_pointer()
+          .text_color(this.includeNotes ? t.foreground : t.dim)
+          .on_click((_e, cx) => { this.includeNotes = !this.includeNotes; cx.notify(); })
+          .child(div().size(13).rounded(3).border_1().border_color(this.includeNotes ? t.accent : t.border)
+            .when(this.includeNotes, el2 => el2.bg(t.accent)).flex().items_center().justify_center()
+            .when(this.includeNotes, b => b.child(icon("check", 9).text_color(t.solid_foreground))))
+          .child(`附带 ${this.notes.length} 条行内批注`))
+        .child(div().flex_1())
+        .when(this.includeNotes, el2 => el2.child(h_flex().id("cs-clr-notes").gap(5).items_center().cursor_pointer()
+          .text_color(this.clearNotesAfter ? t.foreground : t.dim)
+          .on_click((_e, cx) => { this.clearNotesAfter = !this.clearNotesAfter; cx.notify(); })
+          .child(div().size(13).rounded(3).border_1().border_color(this.clearNotesAfter ? t.accent : t.border)
+            .when(this.clearNotesAfter, el3 => el3.bg(t.accent)).flex().items_center().justify_center()
+            .when(this.clearNotesAfter, b => b.child(icon("check", 9).text_color(t.solid_foreground))))
+          .child("发送后清空")))))
       .child(v_flex().flex_1().min_h(0).p(5).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background).overflow_y_scrollbar().mode("hover")
         .when(this.running.length > 0, el => el.child(div().px(6).pt(2).pb(2).text_size(10.5).text_color(t.dim).child("运行中（直接发送）")).children(this.running.map(row)))
         .child(div().px(6).pt(this.running.length ? 6 : 2).pb(2).text_size(10.5).text_color(t.dim).child("新开 Tab 启动"))

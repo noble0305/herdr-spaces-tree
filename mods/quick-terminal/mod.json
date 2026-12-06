@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Quick Terminal",
+  "overlay": { "kind": "window", "width": 380, "frame": "none" },
+  "palette": [
+    {
+      "title": "Quick Terminal (临时悬浮终端)",
+      "command": "mod.open",
+      "args": { "name": "quick-terminal" },
+      "words": "quick terminal shell 临时终端 悬浮终端"
+    }
+  ]
+}

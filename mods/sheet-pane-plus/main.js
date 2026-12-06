@@ -1,7 +1,7 @@
 // sheet-pane-plus: shipped `sheet-pane` header + live Model switcher pill and working-turn queue.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, hc, home, keys, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, theme, window } from "herdr";
+import { checking, hc, home, keys, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, terminals, theme, window } from "herdr";
 
 const QUEUE_KEY = "modelSwitcher.queue";
 const LAST_KEY = "modelSwitcher.last";
@@ -182,6 +182,34 @@ export default class SheetPanePlus extends View {
       .when(!queued, el => el.child(svg("mods/workspace-chrome/chevron-down.svg").size(10).flex_none().text_color(t.dim)));
   }
 
+  promptButton(p, t) {
+    if (!p.terminal) return null;
+    return h_flex()
+      .id(`ph-prompt-${p.pane}`)
+      .size(20)
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .rounded(5)
+      .text_color(this.hovered || p.focused ? t.muted : t.dim)
+      .hover(s => s.bg(t.hover).text_color(t.foreground))
+      .cursor_pointer()
+      .tooltip("打开多行 Prompt 编辑器 (⌥⌘G)")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        openOverlay({
+          mod: "prompt-editor",
+          kind: "dialog",
+          width: 0.68,
+          height: 420,
+          modal: true,
+          props: { targetPane: p.pane, terminal: p.terminal },
+        });
+      })
+      .child(svg("mods/workspace-chrome/square-pen.svg").size(12));
+  }
+
   render() {
     const pane = props()?.pane;
     const all = panes();
@@ -191,7 +219,16 @@ export default class SheetPanePlus extends View {
     const background = p.program_background;
     const t = background ? programInk(base, background) : base;
     const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
-    const name = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
+    const term = p.terminal ? terminals().find(x => x.address === p.terminal) : null;
+    const fg = term?.foreground?.name && !/^(?:zsh|bash|sh|fish|nu|nushell|pwsh|powershell|login)$/i.test(term.foreground.name)
+      ? term.foreground.name.replace(/^.*\//, "") : null;
+    const autoTopic = shared("autoTitle.tabs")?.[p.tab];
+    const baseName = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
+    const name = !p.name && autoTopic && autoTopic !== baseName
+      ? `${p.program?.name || baseName} · ${autoTopic}`
+      : !p.name && fg && fg.toLowerCase() !== baseName.toLowerCase()
+        ? `${baseName} · ${fg}`
+        : baseName;
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const st = p.status;
     const pill = this.modelPill(p, t);
@@ -209,6 +246,7 @@ export default class SheetPanePlus extends View {
       .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(p.focused || background ? 1 : 0.6).child(pic)))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .when(Boolean(pill), el => el.child(pill))
+      .when(Boolean(p.terminal), el => el.child(this.promptButton(p, t)))
       .when(p.zoomed, el => el.child(h_flex().id(`ph-zoomed-${pane}`).flex_none().h(20).px(7).gap(5).items_center().rounded(6)
         .bg(t.accent + "24").text_size(11).font_medium().text_color(t.accent).cursor_pointer()
         .hover(s => s.bg(t.accent + "38")).tooltip("Show all panes")

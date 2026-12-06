@@ -68,6 +68,9 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
   - **同目录多 Agent Worktree 冲突预警**：当多个活跃 Agent 指向同一个本地目录时主动提示防踩踏。
 - **`files-plus`（文件面板完整右键操作）**：
   - 右键文件、目录或空白区可执行：`Open in browser`（HTML）、`Reveal in Finder`、`Open in VS Code`、`Open terminal here`、`New file / folder`、`Rename`、`Copy path / relative path / name`、**`Send to agent`**（携带该文件路径新开 Agent 标签）以及带确认的 `Move to Trash`。
+- **Obsidian 知识库联动（`herdsidian` + 工作台工具箱 `tools-menu`）**：
+  - 通过左下角「工作台工具箱」或快捷键 `⌥⌘O`（`layout.toggle:herdsidian`）随时展开/收起右侧 Obsidian Vault 知识库面板，支持 `⌘K` 全局检索、`[[Wikilinks]]` 局部图谱、笔记阅读编辑（`⌘E` / `⌘S`）、`⌘L` 按 Space 关联笔记及一键发送 `@path` 给聚焦 Agent（`⌘↵`）。
+  - 工具箱内一并集成一键触发本地 `Snipaste` 截图（macOS）、`ops-panel`、`skillshare`、`quick-terminal`、`berth`、`prompt-editor` 与 `reopen-tab`。
 
 ### 4. 底部状态栏：Antigravity 配额、消耗速率与上下文窗口
 - **5 小时 / 周配额 + 消耗速率预警（`quota-bar`）**：通过官方 `agy usage --json` 子命令轮询（活跃窗口每 5 分钟刷新并缓存于 `localStorage`），展示 5 小时与每周剩余配额、重置倒计时、当前消耗速率及预计耗尽时间；点击弹出详细进度条，右键手动刷新，可在 `Settings > Look` 一键开关。
@@ -104,6 +107,7 @@ irm https://raw.githubusercontent.com/noble0305/herdr-spaces-tree/main/install.p
 | [`mods/my-menu`](./mods/my-menu) | 终端 / 窗格右键 | 复制粘贴、分屏、缩放、右键事件透传与子 Agent 收回父会话 |
 | [`mods/files-plus`](./mods/files-plus) | 右侧 Files 面板 | 完整文件右键菜单，含 `Send to agent` 及浏览器 / VS Code / Finder 联动 |
 | [`mods/changes-plus`](./mods/changes-plus) | 右侧 Changes 面板 | 单文件暂存/取消暂存、提交、`Send diff to agent…`、丢弃确认与 Worktree 冲突提醒 |
+| [`mods/herdsidian`](./mods/herdsidian) | 右侧知识库与 `⌘K` | Obsidian Vault 浏览/编辑、双向链接图谱、`[[wikilinks]]`、按 Space 关联与 `@path` 发给 Agent |
 | [`mods/quota-bar`](./mods/quota-bar) | 底部状态栏 | Antigravity 5h/周配额、消耗速率预警与实时上下文占用桥接（`agy-ctx-bridge.py`） |
 
 ---

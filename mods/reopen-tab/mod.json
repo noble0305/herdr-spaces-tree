@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "palette": [
+    {
+      "title": "Reopen Closed Tab (撤回关闭标签页)",
+      "command": "mod.open",
+      "args": { "name": "reopen-tab" },
+      "words": "reopen restore undo tab 撤回 恢复 标签页"
+    }
+  ]
+}

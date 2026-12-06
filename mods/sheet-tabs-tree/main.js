@@ -1,25 +1,10 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, terminals, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
+import { LEDGER_SHARED_KEY, SessionTracker, computeSmartTabLabel } from "./session-tracker.js";
 
-
-// Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
-const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 const TAB_HEIGHT = 35;
-
-// A tab Herdr named (unnamed, or after its program) follows its agent's live
-// title, as the agents list does; a name the person gave stays.
-function label(tab, lead) {
-  const prog = lead?.program?.name;
-  const base = tab.named ? tab.name : prog ?? "Terminal";
-  if (!lead?.program?.agent) return base;
-  const live = clean(lead.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
-  const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
-  return (tab.name === prog || !tab.named) && telling ? live : base;
-}
 
 // Black or white text, whichever reads better on a program's background.
 function inkOn(hex) {
@@ -50,10 +35,29 @@ function savedPanels() {
 }
 
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+    this.tracker = new SessionTracker();
+    if (!checking()) {
+      cx.timer.every(2500, cx => {
+        this.tracker.syncClosedLedger();
+        this.tracker.probeTopics(cx);
+      });
+      cx.spawn(async (cx) => {
+        for (;;) {
+          const cmd = await nextCommand();
+          if (cmd === "graph" || cmd === "files" || cmd === "changes" || cmd === "ops") {
+            const space = spaces().find(p => p.active);
+            const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body");
+            const on = panel && !panel.hidden && body?.active === cmd;
+            this.choosePanel(space, on ? null : cmd, cx);
+            cx.notify();
+          }
+        }
+      });
+    }
   }
 
   savePanel(space, value) {
@@ -151,13 +155,18 @@ export default class Tabs extends View {
 
   render(cx) {
     const t = theme();
+    this.tracker?.syncClosedLedger();
+    this.tracker?.probeTopics(cx);
     const space = spaces().find(p => p.active);
     const allTabs = space?.tabs ?? [];
     const shown = allTabs.filter(c => !c.settled || c.active || c.status === "blocked" || c.status === "done");
     const settledTabs = allTabs.filter(c => c.settled && !c.active && c.status !== "blocked" && c.status !== "done");
+    const closedCount = (shared(LEDGER_SHARED_KEY) ?? []).length;
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     const allPanes = panes();
+    const termMap = new Map(terminals().map(tm => [tm.address, tm]));
+    const topicMap = this.tracker?.topicMap ?? {};
     const root = layout(), sidebar = findNode(root, SIDEBAR.id), w = window();
     rememberWidth(root, sidebar);
     this.syncSidebar(sidebar);
@@ -174,7 +183,10 @@ export default class Tabs extends View {
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
-    const enabled = shared("workspace.panels") ?? ["files", "changes"];
+    const rawPanels = shared("workspace.panels");
+    const enabled = Array.isArray(rawPanels) ? [...rawPanels] : ["files", "changes"];
+    if (!enabled.includes("ops") && !shared("workspace.panels.opsHidden")) enabled.push("ops");
+    if (!enabled.includes("graph") && !shared("workspace.panels.graphHidden")) enabled.push("graph");
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
@@ -185,8 +197,8 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
-    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);
-    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32;
+    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0) + (enabled.includes("graph") ? 56 : 0) + (sidebar?.hidden ? 32 : 0);
+    const iconWidths = (enabled.filter(panel => panel === "files" || panel === "changes" || panel === "graph").length + (sidebar?.hidden ? 1 : 0)) * 32;
     const panelLabels = tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
@@ -206,7 +218,8 @@ export default class Tabs extends View {
     const item = (c, i) => {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;
-      const name = label(c, lead);
+      const term = lead?.terminal ? termMap.get(lead.terminal) : null;
+      const name = computeSmartTabLabel(c, lead, term, topicMap);
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const squeeze = c.active && narrowTab;
@@ -279,11 +292,21 @@ export default class Tabs extends View {
           .on_mouse_down("left", stop)
           .on_click(() => run("tab.unsettle", { id: settledTabs[0].id }))
           .child(svg("mods/workspace-chrome/archive.svg").size(11))
-          .child(`Settled ${settledTabs.length}`))))
+          .child(`Settled ${settledTabs.length}`)))
+        .when(closedCount > 0, el => el.child(h_flex().id("tab-reopen-chip").h(22).px(7).gap(4).flex_none().items_center().rounded(6)
+          .bg(t.raised).border_1().border_color(t.border).text_size(11).text_color(t.dim).cursor_pointer()
+          .hover(s => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(`撤回关闭并恢复最近标签页 (⌘⇧T · ${closedCount} 条可恢复)`)
+          .on_mouse_down("left", stop)
+          .on_click(() => run("mod.open", { name: "reopen-tab" }))
+          .child("↺")
+          .child(`${closedCount}`))))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+        .when(panelIcons && enabled.includes("graph"), el => el.child(panelButton("graph", "Git", "mods/git-graph/icons/graph.svg")))
+        .when(Boolean(sidebar?.hidden), el => el.child(button("tab-tools-menu", svg("mods/workspace-chrome/layers.svg").size(14), "工作台工具箱", () => openOverlay({ mod: "tools-menu", kind: "popup", width: 320, height: 580 }))))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))

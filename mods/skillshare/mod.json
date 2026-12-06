@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "skillshare",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Toggle Skills / MCP Panel (skillshare)",
+      "command": "layout.toggle",
+      "args": { "id": "skillshare-panel" },
+      "words": "skills mcp hooks skillshare 技能 面板"
+    }
+  ]
+}

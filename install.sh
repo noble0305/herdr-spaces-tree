@@ -20,40 +20,89 @@ if [[ -z "$SCRIPT_DIR" || ! -f "$SCRIPT_DIR/layouts/spaces-tree.json" ]]; then
   SCRIPT_DIR="$TMP_DIR"
 fi
 
-mkdir -p "$HERDR_HOME/layouts" "$HERDR_HOME/mods"
+mkdir -p "$HERDR_HOME/layouts" "$HERDR_HOME/mods" "$HERDR_HOME/themes"
 cp "$SCRIPT_DIR/layouts/spaces-tree.json" "$HERDR_HOME/layouts/spaces-tree.json"
-rm -rf "$HERDR_HOME/mods/sheet-side-tree"
-cp -R "$SCRIPT_DIR/mods/sheet-side-tree" "$HERDR_HOME/mods/sheet-side-tree"
-rm -rf "$HERDR_HOME/mods/my-menu"
-cp -R "$SCRIPT_DIR/mods/my-menu" "$HERDR_HOME/mods/my-menu"
-rm -rf "$HERDR_HOME/mods/files-plus"
-cp -R "$SCRIPT_DIR/mods/files-plus" "$HERDR_HOME/mods/files-plus"
-rm -rf "$HERDR_HOME/mods/quota-bar"
-cp -R "$SCRIPT_DIR/mods/quota-bar" "$HERDR_HOME/mods/quota-bar"
-rm -rf "$HERDR_HOME/mods/sheet-tabs-tree"
-cp -R "$SCRIPT_DIR/mods/sheet-tabs-tree" "$HERDR_HOME/mods/sheet-tabs-tree"
-rm -rf "$HERDR_HOME/mods/new-menu-plus"
-cp -R "$SCRIPT_DIR/mods/new-menu-plus" "$HERDR_HOME/mods/new-menu-plus"
-rm -rf "$HERDR_HOME/mods/changes-plus"
-cp -R "$SCRIPT_DIR/mods/changes-plus" "$HERDR_HOME/mods/changes-plus"
-rm -rf "$HERDR_HOME/mods/sheet-pane-plus"
-cp -R "$SCRIPT_DIR/mods/sheet-pane-plus" "$HERDR_HOME/mods/sheet-pane-plus"
-rm -rf "$HERDR_HOME/mods/model-switcher"
-cp -R "$SCRIPT_DIR/mods/model-switcher" "$HERDR_HOME/mods/model-switcher"
+if compgen -G "$SCRIPT_DIR/themes/*.json" >/dev/null; then
+  cp "$SCRIPT_DIR"/themes/*.json "$HERDR_HOME/themes/"
+fi
 
-echo "Installed spaces-tree layout, sheet-side-tree, sheet-tabs-tree, sheet-pane-plus, model-switcher, new-menu-plus, my-menu, files-plus, changes-plus and quota-bar mods to $HERDR_HOME"
+MODS=(
+  sheet-side-tree
+  my-menu
+  files-plus
+  quota-bar
+  sheet-tabs-tree
+  new-menu-plus
+  changes-plus
+  sheet-pane-plus
+  model-switcher
+  ops-panel
+  ask-close-tab
+  ask-close-pane
+  ask-quit
+  reopen-tab
+  quick-terminal
+  berth
+  prompt-editor
+  skillshare
+  tools-menu
+  herdsidian
+  git-graph
+)
+
+for mod in "${MODS[@]}"; do
+  rm -rf "$HERDR_HOME/mods/$mod"
+  cp -R "$SCRIPT_DIR/mods/$mod" "$HERDR_HOME/mods/$mod"
+done
+
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$HERDR_HOME/keys.json" <<'PY'
+import json, pathlib, sys
+kp = pathlib.Path(sys.argv[1])
+data = json.loads(kp.read_text(encoding="utf-8")) if kp.is_file() else {}
+g = data.setdefault("global", {})
+# Only upgrade stock unguarded bindings or fill missing ones; keep other user overrides intact.
+upgrades = {
+    "cmd-w": ("tab.close", "mod.open:ask-close-tab"),
+    "cmd-shift-w": ("pane.close", "mod.open:ask-close-pane"),
+    "cmd-q": ("app.quit", "mod.open:ask-quit"),
+    "cmd-shift-t": (None, "mod.open:reopen-tab"),
+    "cmd-alt-m": (None, "mod.open:model-switcher"),
+    "ctrl-`": (None, "mod.open:quick-terminal"),
+    "cmd-shift-o": (None, "mod.open:berth"),
+    "cmd-alt-g": (None, "mod.open:prompt-editor"),
+    "cmd-k": (None, "mod.open:herdsidian"),
+    "cmd-alt-o": (None, "layout.toggle:herdsidian"),
+    "cmd-l": (None, "herdsidian.link"),
+    "cmd-g": (None, "sheet-tabs-tree.graph"),
+}
+changed = False
+for k, (stock, want) in upgrades.items():
+    cur = g.get(k)
+    if cur is None or (stock is not None and cur == stock):
+        g[k] = want
+        changed = True
+mod_hs = data.setdefault("mod:herdsidian", {})
+for k, want in {
+    "cmd-s": "herdsidian.save",
+    "cmd-e": "herdsidian.mode",
+    "cmd-enter": "herdsidian.send",
+}.items():
+    if k not in mod_hs:
+        mod_hs[k] = want
+        changed = True
+if changed or not kp.is_file():
+    kp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+PY
+fi
+
+echo "Installed spaces-tree layout and ${#MODS[@]} mods to $HERDR_HOME"
 
 if command -v herdr-app >/dev/null 2>&1; then
-  herdr-app check "$HERDR_HOME/mods/sheet-side-tree"
-  herdr-app check "$HERDR_HOME/mods/my-menu"
-  herdr-app check "$HERDR_HOME/mods/files-plus"
-  herdr-app check "$HERDR_HOME/mods/quota-bar"
-  herdr-app check "$HERDR_HOME/mods/sheet-tabs-tree"
-  herdr-app check "$HERDR_HOME/mods/new-menu-plus"
-  herdr-app check "$HERDR_HOME/mods/changes-plus"
-  herdr-app check "$HERDR_HOME/mods/sheet-pane-plus"
-  herdr-app check "$HERDR_HOME/mods/model-switcher"
-  herdr-app do layout.switch --name spaces-tree
+  for mod in "${MODS[@]}"; do
+    herdr-app check "$HERDR_HOME/mods/$mod"
+  done
+  herdr-app do layout.switch --name spaces-tree || true
   echo "Switched Herdr layout to 'spaces-tree'."
 else
   echo "Note: 'herdr-app' not found in PATH. Switch layout manually in Herdr."

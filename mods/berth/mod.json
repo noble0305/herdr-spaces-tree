@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "Berth",
+  "focusable": true,
+  "overlay": { "kind": "window", "width": 660, "height": 640 },
+  "palette": [
+    {
+      "title": "Berth Ports (本地端口监控)",
+      "command": "mod.open",
+      "args": { "name": "berth" },
+      "words": "berth port ports docker http 端口 监听"
+    }
+  ]
+}
