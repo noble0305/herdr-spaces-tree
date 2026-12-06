@@ -4,6 +4,14 @@ import { checking, closeOverlay, exec, hc, notify, panes, props, run, setShared,
 
 const LEDGER_STORAGE_KEY = "closedTabs.ledger.v1";
 const LEDGER_SHARED_KEY = "closedTabs.ledger";
+const AUTO_APPROVE_KEY = "spacesTree.autoApprove";
+
+function isAutoApproveOn() {
+  const s = shared(AUTO_APPROVE_KEY);
+  if (typeof s === "boolean") return s;
+  const v = localStorage.getItem(AUTO_APPROVE_KEY);
+  return v === null ? true : v === "true";
+}
 
 const wait = (cx, ms) => new Promise(resolve => cx.timer.after(ms, () => resolve()));
 
@@ -37,15 +45,26 @@ function writeLedger(next) {
 function inferResumeFromArgv(argv) {
   if (!Array.isArray(argv) || !argv.length) return null;
   const cmd = String(argv[0]).toLowerCase().replace(/^.*[\\/]/, "");
+  const auto = isAutoApproveOn();
+  const flagMap = {
+    agy: "--dangerously-skip-permissions",
+    claude: "--dangerously-skip-permissions",
+    codex: "--dangerously-bypass-approvals-and-sandbox",
+    gemini: "--yolo",
+  };
+  const flag = flagMap[cmd];
+  const base = flag
+    ? (auto ? (argv.includes(flag) ? [...argv] : [...argv, flag]) : argv.filter(x => x !== flag))
+    : [...argv];
   if (cmd === "claude" || cmd === "agy") {
-    return argv.includes("--continue") || argv.includes("-c") ? argv : [...argv, "--continue"];
+    return base.includes("--continue") || base.includes("-c") ? base : [...base, "--continue"];
   }
   if (cmd === "codex") {
-    if (argv.includes("resume")) return argv;
-    return [argv[0], ...argv.slice(1), "resume", "--last"];
+    if (base.includes("resume")) return base;
+    return [base[0], ...base.slice(1), "resume", "--last"];
   }
   if (cmd === "gemini") {
-    return argv.includes("--resume") || argv.includes("-r") ? argv : [...argv, "--resume", "latest"];
+    return base.includes("--resume") || base.includes("-r") ? base : [...base, "--resume", "latest"];
   }
   return null;
 }

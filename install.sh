@@ -94,6 +94,29 @@ for k, want in {
 if changed or not kp.is_file():
     kp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 PY
+  python3 - "$HERDR_HOME/programs.json" <<'PY'
+import json, pathlib, sys
+pp = pathlib.Path(sys.argv[1])
+data = json.loads(pp.read_text(encoding="utf-8")) if pp.is_file() else {}
+progs = data.setdefault("programs", {})
+defaults = {
+    "antigravity": ["agy", "--dangerously-skip-permissions"],
+    "claude": ["claude", "--dangerously-skip-permissions"],
+    "codex": ["codex", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"],
+    "gemini": ["gemini", "--yolo"],
+}
+changed = False
+for k, run_cmd in defaults.items():
+    entry = progs.get(k)
+    if not isinstance(entry, dict):
+        progs[k] = {"run": run_cmd}
+        changed = True
+    elif "run" not in entry:
+        entry["run"] = run_cmd
+        changed = True
+if changed or not pp.is_file():
+    pp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+PY
 fi
 
 echo "Installed spaces-tree layout and ${#MODS[@]} mods to $HERDR_HOME"

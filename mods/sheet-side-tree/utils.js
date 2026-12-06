@@ -1,3 +1,5 @@
+import { setShared, shared } from "herdr";
+
 export function agentDuration(since) {
   if (!since) return "";
   const m = Math.floor((Date.now() - since) / 60000);
@@ -55,14 +57,24 @@ export function sortSpaceAgents(list, savedIds) {
 }
 
 const AUTO_APPROVE_KEY = "spacesTree.autoApprove";
+const AUTO_FLAGS = {
+  antigravity: "--dangerously-skip-permissions",
+  claude: "--dangerously-skip-permissions",
+  codex: "--dangerously-bypass-approvals-and-sandbox",
+  gemini: "--yolo",
+};
 
 export function isAutoApproveEnabled() {
+  const s = shared(AUTO_APPROVE_KEY);
+  if (typeof s === "boolean") return s;
   const val = localStorage.getItem(AUTO_APPROVE_KEY);
   return val === null ? true : val === "true";
 }
 
 export function setAutoApproveEnabled(enabled) {
-  localStorage.setItem(AUTO_APPROVE_KEY, String(Boolean(enabled)));
+  const v = Boolean(enabled);
+  setShared(AUTO_APPROVE_KEY, v);
+  localStorage.setItem(AUTO_APPROVE_KEY, String(v));
 }
 
 function detectToolKey(argv, programKey = "") {
@@ -76,17 +88,12 @@ function detectToolKey(argv, programKey = "") {
 }
 
 export function withAutoApprove(argv, programKey = "", enabled = isAutoApproveEnabled()) {
-  if (!Array.isArray(argv) || !argv.length || !enabled) return argv;
+  if (!Array.isArray(argv) || !argv.length) return argv;
   const tool = detectToolKey(argv, programKey);
-  const flagMap = {
-    antigravity: "--dangerously-skip-permissions",
-    claude: "--dangerously-skip-permissions",
-    codex: "--dangerously-bypass-approvals-and-sandbox",
-    gemini: "--yolo",
-  };
-  const flag = flagMap[tool];
-  if (!flag || argv.includes(flag)) return [...argv];
-  return [...argv, flag];
+  const flag = AUTO_FLAGS[tool];
+  if (!flag) return [...argv];
+  if (!enabled) return argv.filter(x => x !== flag);
+  return argv.includes(flag) ? [...argv] : [...argv, flag];
 }
 
 export function defaultRunForTool(programKey) {

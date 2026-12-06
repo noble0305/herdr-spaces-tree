@@ -17,6 +17,8 @@ function baseName(p) {
 }
 
 function isAutoApproveOn() {
+  const s = shared(AUTO_APPROVE_KEY);
+  if (typeof s === "boolean") return s;
   const val = localStorage.getItem(AUTO_APPROVE_KEY);
   return val === null ? true : val === "true";
 }

@@ -16,15 +16,18 @@ const AUTO_FLAGS = {
   gemini: "--yolo",
 };
 const withAutoApprove = (argv, key) => {
-  const v = localStorage.getItem(AUTO_APPROVE_KEY);
-  if (v === "false" || !Array.isArray(argv) || !argv.length) return argv;
+  const s = shared(AUTO_APPROVE_KEY);
+  const enabled = typeof s === "boolean" ? s : localStorage.getItem(AUTO_APPROVE_KEY) !== "false";
+  if (!Array.isArray(argv) || !argv.length) return argv;
   const k = (key || "").toLowerCase();
   const cmd = String(argv[0]).toLowerCase().replace(/^.*[\\/]/, "").replace(/\.(exe|cmd|bat)$/i, "");
   const tool = k === "agy" || cmd === "agy" ? "antigravity"
     : k === "claude-code" || cmd === "claude" ? "claude"
     : cmd === "codex" ? "codex" : cmd === "gemini" ? "gemini" : k;
   const flag = AUTO_FLAGS[tool];
-  return flag && !argv.includes(flag) ? [...argv, flag] : argv;
+  if (!flag) return [...argv];
+  if (!enabled) return argv.filter(x => x !== flag);
+  return argv.includes(flag) ? [...argv] : [...argv, flag];
 };
 const TOTAL = 5000;
 const WEB = new Set(["html", "htm", "xhtml", "svg"]);

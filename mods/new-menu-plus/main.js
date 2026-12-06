@@ -13,19 +13,23 @@ const AUTO_FLAGS = {
 };
 
 function isAutoApprove() {
+  const s = shared(AUTO_APPROVE_KEY);
+  if (typeof s === "boolean") return s;
   const v = localStorage.getItem(AUTO_APPROVE_KEY);
   return v === null ? true : v === "true";
 }
 
 function withAutoApprove(argv, key, enabled) {
-  if (!enabled || !Array.isArray(argv) || !argv.length) return argv;
+  if (!Array.isArray(argv) || !argv.length) return argv;
   const k = (key || "").toLowerCase();
   const cmd = String(argv[0]).toLowerCase().replace(/^.*[\\/]/, "").replace(/\.(exe|cmd|bat)$/i, "");
   const tool = k === "agy" || cmd === "agy" ? "antigravity"
     : k === "claude-code" || cmd === "claude" ? "claude"
     : cmd === "codex" ? "codex" : cmd === "gemini" ? "gemini" : k;
   const flag = AUTO_FLAGS[tool];
-  return flag && !argv.includes(flag) ? [...argv, flag] : argv;
+  if (!flag) return [...argv];
+  if (!enabled) return argv.filter(x => x !== flag);
+  return argv.includes(flag) ? [...argv] : [...argv, flag];
 }
 
 function formatShortcut(keys, mac) {
@@ -131,6 +135,7 @@ export default class NewMenuPlus extends View {
       .child(this.row("auto-approve", svg("mods/workspace-chrome/settings.svg").size(14).text_color(this.autoApprove ? t.ansi2 : t.dim),
         "Auto-approve", (cx) => {
           this.autoApprove = !this.autoApprove;
+          setShared(AUTO_APPROVE_KEY, this.autoApprove);
           localStorage.setItem(AUTO_APPROVE_KEY, String(this.autoApprove));
           cx.notify();
         }, this.autoApprove ? "ON" : "OFF", true, false))
